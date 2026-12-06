@@ -65,7 +65,7 @@ if (-not $SkipAppx) {
 	$thumbprint = (New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($cer)).Thumbprint
 
 	$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-	$vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+	$vs = & $vswhere -latest -prerelease -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 	if (-not $vs) { throw 'No VC++ toolchain found' }
 	$env:PATH = "$(Split-Path $vswhere);$env:PATH"
 

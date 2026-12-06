@@ -118,6 +118,7 @@ public static class Theme
 	public static readonly Color TabsBorder = Color.Parse("#1c2433");
 
 	public static readonly Color ListHoverBackground = Color.Parse("#121a28");
+	public static readonly Color ListDropBackground = Color.Parse("#383b3d");
 	public static readonly Color ListHoverForeground = Color.Parse("#e6ebf2");
 	public static readonly Color ListActiveSelectionBackground = Color.Parse("#17305e");
 	public static readonly Color ListActiveSelectionForeground = Color.Parse("#ffffff");

@@ -15,6 +15,8 @@ public enum Codicon : ushort
 	Unfold = 0xEB73,
 	SplitHorizontal = 0xEB56,
 	CollapseAll = 0xEAC5,
+	NewFile = 0xEA7F,
+	NewFolder = 0xEA80,
 	Output = 0xEB9D,
 	DebugConsole = 0xEB9B,
 	References = 0xEB36,

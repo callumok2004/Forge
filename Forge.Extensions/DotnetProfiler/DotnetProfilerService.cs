@@ -90,12 +90,15 @@ public sealed class DotnetProfilerService : ISessionSink, IDisposable
 
 	public double Readout(Counter counter) => _histories[(int)counter].Latest;
 
+	private IDebug? _debug;
+
 	public void Attach(IWorkbenchViews? views, ICommandHost host, IDebug? debug) {
 		_views = views;
 		_host = host;
 
 		if (debug is null) return;
 
+		_debug = debug;
 		debug.ProcessStarted += OnDebugProcess;
 		debug.SessionEnded += OnDebugEnded;
 	}
@@ -266,6 +269,8 @@ public sealed class DotnetProfilerService : ISessionSink, IDisposable
 
 	private void OnDebugProcess(string debugSession, string name, int pid) {
 		if (Options.AutoProfile == "off") return;
+
+		if (_debug?.GetConfigurations().FirstOrDefault(configuration => configuration.Name == name) is { } launched && launched.Type != "coreclr") return;
 
 		lock (_gate) {
 			if (_byDebugSession.ContainsKey(debugSession)) return;

@@ -141,7 +141,45 @@ public sealed class ListPanel : Panel
 		return row >= 0 && row < _count ? row : -1;
 	}
 
+	public Func<int, bool>? CanDrag { get; set; }
+
+	public Action<int, int>? DragMoved { get; set; }
+
+	public Action<int, int, bool>? Dropped { get; set; }
+
+	public const int NoDrop = -2;
+
+	private const float DragThreshold = 4f;
+
+	private bool _dragging;
+	private float _pressX;
+	private float _pressY;
+	private int _dropRow = NoDrop;
+
+	public bool IsDragging => _dragging;
+
+	private void UpdateDrag(float x, float y) {
+		if (!_dragging) {
+			if (_pressed < 0 || CanDrag?.Invoke(_pressed) != true) return;
+
+			float threshold = DragThreshold * Scale;
+			if (MathF.Abs(x - _pressX) < threshold && MathF.Abs(y - _pressY) < threshold) return;
+
+			_dragging = true;
+		}
+
+		int target = x < 0f || y < 0f || x > Wide || y > Tall ? NoDrop : RowAt(y);
+
+		if (target == _dropRow) return;
+
+		_dropRow = target;
+		DragMoved?.Invoke(_pressed, target);
+		Repaint();
+	}
+
 	public override void OnCursorMoved(float x, float y) {
+		UpdateDrag(x, y);
+
 		int row = RowAt(y);
 
 		if (row == _hover) return;
@@ -182,6 +220,8 @@ public sealed class ListPanel : Panel
 		}
 
 		_pressed = RowAt(y);
+		_pressX = x;
+		_pressY = y;
 
 		if (_pressed >= 0) Select(_pressed, reveal: false);
 
@@ -190,6 +230,21 @@ public sealed class ListPanel : Panel
 
 	public override bool OnMouseReleased(MouseButton button, float x, float y) {
 		if (button == MouseButton.Right) return true;
+
+		if (_dragging) {
+			int source = _pressed;
+			int target = _dropRow;
+
+			_dragging = false;
+			_dropRow = NoDrop;
+			_pressed = -1;
+			DragMoved?.Invoke(source, NoDrop);
+
+			if (target != NoDrop) Dropped?.Invoke(source, target, Win32.IsKeyDown(0x11));
+
+			Repaint();
+			return true;
+		}
 
 		int row = RowAt(y);
 

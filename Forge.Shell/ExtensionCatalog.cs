@@ -23,6 +23,7 @@ public sealed class ExtensionCatalog : IExtensionCatalog
 
 	private readonly Dictionary<string, ExtensionEntry> _remote = [with(StringComparer.OrdinalIgnoreCase)];
 	private readonly Dictionary<string, GalleryExtension> _gallery = [with(StringComparer.OrdinalIgnoreCase)];
+	private readonly Dictionary<(string, string), GalleryExtension> _versions = [];
 	private readonly Dictionary<string, ExtensionEntry> _updates = [with(StringComparer.OrdinalIgnoreCase)];
 	private readonly Dictionary<string, ExtensionOperation> _operations = [with(StringComparer.OrdinalIgnoreCase)];
 	private readonly Dictionary<string, string> _errors = [with(StringComparer.OrdinalIgnoreCase)];
@@ -326,13 +327,30 @@ public sealed class ExtensionCatalog : IExtensionCatalog
 
 	private static bool IsNewer(string candidate, string current) => Version.TryParse(candidate.Split('-')[0], out Version? left) && Version.TryParse(current.Split('-')[0], out Version? right) ? left > right : !string.Equals(candidate, current, StringComparison.OrdinalIgnoreCase);
 
+	public async Task<IReadOnlyList<ExtensionEntry>> VersionsAsync(string id, CancellationToken cancellation) {
+		List<GalleryExtension> versions;
+
+		try {
+			versions = await GalleryClient.VersionsAsync(id, cancellation).ConfigureAwait(false);
+		}
+		catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) {
+			return [];
+		}
+
+		lock (_sync) {
+			foreach (GalleryExtension version in versions) _versions[(version.Id, version.Version)] = version;
+		}
+
+		return [.. versions.Select(ToEntry)];
+	}
+
 	public async Task InstallAsync(ExtensionEntry entry) {
 		GalleryExtension? extension;
 
 		lock (_sync) {
 			if (_operations.ContainsKey(entry.Id)) return;
 
-			_gallery.TryGetValue(entry.Id, out extension);
+			if (!_versions.TryGetValue((entry.Id, entry.Version), out extension)) _gallery.TryGetValue(entry.Id, out extension);
 		}
 
 		SetOperation(entry.Id, ExtensionOperation.Installing);
@@ -345,8 +363,6 @@ public sealed class ExtensionCatalog : IExtensionCatalog
 			if (_bridge is { } running && running.IsActive(extension.Id)) await running.DisableAsync(extension.Id).ConfigureAwait(false);
 
 			await GalleryClient.InstallAsync(extension, VSCodeExtensions.DefaultDirectory, CancellationToken.None).ConfigureAwait(false);
-
-			PermissionStore?.Clear(extension.Id);
 
 			lock (_sync) _updates.Remove(extension.Id);
 

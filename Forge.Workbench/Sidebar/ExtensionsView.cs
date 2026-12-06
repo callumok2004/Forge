@@ -1,5 +1,6 @@
 using System.Globalization;
 
+using Forge.Common.Commands;
 using Forge.Common.Extensions;
 using Forge.Common.Render;
 using Forge.Common.UI;
@@ -70,6 +71,8 @@ public sealed class ExtensionsView : Panel
 
 	public Action<Action>? Post { get; set; }
 
+	public Action<string, IReadOnlyList<QuickPickItem>, Action<int>>? ShowQuickPick { get; set; }
+
 	private static readonly string[] Filters = ["@builtin", "@installed", "@enabled", "@disabled", "@updates"];
 
 	private void QueryChanged() {
@@ -94,6 +97,25 @@ public sealed class ExtensionsView : Panel
 		_searching = true;
 		Rebuild();
 		_ = SearchAsync(catalog, post, text, cancel.Token);
+	}
+
+	private async Task PickVersionAsync(IExtensionCatalog catalog, ExtensionEntry installed) {
+		if (Post is not { } post || ShowQuickPick is not { } show) return;
+
+		IReadOnlyList<ExtensionEntry> versions = await catalog.VersionsAsync(installed.Id, CancellationToken.None).ConfigureAwait(false);
+
+		post(() => {
+			if (versions.Count == 0) {
+				show("No versions found in the marketplace", [], static _ => { });
+				return;
+			}
+
+			QuickPickItem[] items = [.. versions.Select(version => new QuickPickItem(version.Version, string.Equals(version.Version, installed.Version, StringComparison.OrdinalIgnoreCase) ? "Current" : version.LastUpdated?.ToString("d MMM yyyy", CultureInfo.InvariantCulture) ?? string.Empty))];
+
+			show("Select Version to Install", items, index => {
+				if (index >= 0 && index < versions.Count && !string.Equals(versions[index].Version, installed.Version, StringComparison.OrdinalIgnoreCase)) _ = catalog.InstallAsync(versions[index]);
+			});
+		});
 	}
 
 	private async Task SearchAsync(IExtensionCatalog catalog, Action<Action> post, string text, CancellationToken cancellation) {
@@ -295,6 +317,8 @@ public sealed class ExtensionsView : Panel
 			_menu.Add(new MenuItem("Check for Update", null, () => _ = catalog.CheckForUpdatesAsync(id)));
 
 			if (catalog.AvailableUpdate(id) is { } update) _menu.Add(new MenuItem($"Update to {update.Version}", null, () => _ = catalog.InstallAsync(update)));
+
+			_menu.Add(new MenuItem("Install Specific Version...", null, () => _ = PickVersionAsync(catalog, entry)));
 
 			_menu.Add(new MenuItem("Uninstall", null, () => _ = catalog.UninstallAsync(id)));
 		}

@@ -124,7 +124,7 @@ public sealed partial class ExplorerView : Panel
 		ContextKey = FocusContext;
 		MouseInputEnabled = false;
 
-		_list = new ListPanel { Name = "ExplorerTree", Dock = DockType.Fill, RowHeight = Metrics.TreeRowHeight, PaddingRows = 1, RowPainter = PaintRow, Activated = Activate, DoubleActivated = Pin, ContextRequested = OpenContextMenu };
+		_list = new ListPanel { Name = "ExplorerTree", Dock = DockType.Fill, RowHeight = Metrics.TreeRowHeight, PaddingRows = 1, RowPainter = PaintRow, Activated = Activate, DoubleActivated = Pin, ContextRequested = OpenContextMenu, CanDrag = CanDrag, DragMoved = DragMoved, Dropped = Drop };
 		AddChild(_list);
 		InitializeActions();
 	}
@@ -290,6 +290,8 @@ public sealed partial class ExplorerView : Panel
 		Color color = decoration ?? (selected ? Theme.ListActiveSelectionForeground : Theme.SidebarFileForeground);
 
 		if (_cut.Contains(node.FullPath)) color = color.WithAlpha(0.5f);
+
+		if (_dropFolder is { } dropFolder && !node.IsGroup && IsWithin(node.FullPath, dropFolder)) painter.FillRectangle(left, top, width, height, Theme.ListDropBackground);
 
 		float twistieCentre = left + indent + (iconSize / 2f);
 		float iconX = left + indent + iconSize + (iconSize / 2f);

@@ -183,7 +183,9 @@ public sealed class DebugService : IDebug, IDisposable
 			return false;
 		}
 
-		if (DebugAdapters.StartInfoFor(resolved.Type, resolved.Cwd ?? WorkspaceFolder) is not { } adapter) {
+		ProcessStartInfo? adapter = ProcessAdapter.Handles(resolved.Type) ? null : DebugAdapters.StartInfoFor(resolved.Type, resolved.Cwd ?? WorkspaceFolder);
+
+		if (adapter is null && !ProcessAdapter.Handles(resolved.Type)) {
 			Report(DebugAdapters.For(resolved.Type) is { } missing ? $"The debug adapter for \"{resolved.Type}\" is missing at {missing.FileName}." : $"No extension provides a debug adapter for \"{resolved.Type}\".");
 			return false;
 		}
@@ -195,7 +197,7 @@ public sealed class DebugService : IDebug, IDisposable
 				if (!launch.ContainsKey(key)) launch[key] = value;
 		}
 
-		DebugSession session = new($"session-{++_sessionCounter}", resolved, adapter);
+		DebugSession session = adapter is null ? new($"session-{++_sessionCounter}", resolved, ProcessAdapter.Connect()) : new($"session-{++_sessionCounter}", resolved, adapter);
 
 		session.StateChanged += state => {
 			if (state != DebugState.Stopped) ClearCallStack();

@@ -36,6 +36,8 @@ public sealed unsafe partial class ConPtyHost : IDisposable
 
 	public int ExitCode { get; private set; }
 
+	public int ProcessId { get; private set; }
+
 	public bool Start(string command, string workingDirectory, int columns, int rows) {
 		if (!CreatePipe(out _readFromChild, out _output, 0, 0) ||
 			!CreatePipe(out _input, out _writeToChild, 0, 0)) return false;
@@ -110,6 +112,7 @@ public sealed unsafe partial class ConPtyHost : IDisposable
 
 			_process = information.Process;
 			_thread = information.Thread;
+			ProcessId = information.ProcessId;
 			return true;
 		}
 	}

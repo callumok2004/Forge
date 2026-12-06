@@ -707,6 +707,7 @@ public sealed class TextView : ITextView
 		if (!extend) SelectionAnchor = CaretOffset;
 
 		_desiredColumn = -1;
+		PruneAutoClosed();
 		ResetBlink();
 	}
 
@@ -731,6 +732,16 @@ public sealed class TextView : ITextView
 
 	public void MoveVertical(int deltaLines, bool extend) {
 		int line = CaretLine;
+
+		if (deltaLines < 0 ? line == 0 : line == Snapshot.LineCount - 1) {
+			CaretOffset = deltaLines < 0 ? 0 : Snapshot.Length;
+			if (!extend) SelectionAnchor = CaretOffset;
+
+			_desiredColumn = -1;
+			PruneAutoClosed();
+			return;
+		}
+
 		int column = _desiredColumn >= 0 ? _desiredColumn : VisualColumnAt(line, CaretOffset);
 
 		int targetLine = Math.Clamp(line + deltaLines, 0, Snapshot.LineCount - 1);
@@ -820,7 +831,8 @@ public sealed class TextView : ITextView
 	private void InsertText(ReadOnlySpan<char> text, TextBuffer.EditKind kind) {
 		if (text.IsEmpty) return;
 
-		_autoClosed.Clear();
+		bool tracks = !HasSelection && !text.Contains('\n');
+		if (!tracks) _autoClosed.Clear();
 
 		Buffer.SetEditKind(kind);
 
@@ -828,6 +840,8 @@ public sealed class TextView : ITextView
 		int at = DeleteSelectionCore();
 		Buffer.Insert(at, text);
 		Buffer.EndEdit();
+
+		if (tracks) ShiftAutoClosed(at, text.Length);
 
 		SyncSnapshot(at);
 		MoveTo(at + text.Length, extend: false);
@@ -887,7 +901,38 @@ public sealed class TextView : ITextView
 
 	private const string AutoCloseBeforeQuotes = ";:.,=}])> \n\t";
 
-	private readonly List<int> _autoClosed = [];
+	private readonly List<(int Open, int Close)> _autoClosed = [];
+
+	private void ShiftAutoClosed(int at, int delta) {
+		int removedEnd = at - delta;
+
+		for (int i = _autoClosed.Count - 1; i >= 0; i--) {
+			(int open, int close) = _autoClosed[i];
+
+			if (delta < 0 && (open >= at && open < removedEnd || close >= at && close < removedEnd)) {
+				_autoClosed.RemoveAt(i);
+				continue;
+			}
+
+			int shift = delta < 0 ? removedEnd : at;
+			_autoClosed[i] = (open >= shift ? open + delta : open, close >= shift ? close + delta : close);
+		}
+	}
+
+	private int AutoClosedAt(int close, char character) {
+		for (int i = 0; i < _autoClosed.Count; i++) {
+			(int open, int end) = _autoClosed[i];
+
+			if (end != close || close >= Snapshot.Length || Snapshot[close] != character || open >= close || CaretOffset <= open) continue;
+
+			char opener = Snapshot[open];
+			if (Array.Exists(AutoClosingPairs, p => p.Open == opener && p.Close == character)) return i;
+		}
+
+		return -1;
+	}
+
+	private void PruneAutoClosed() => _autoClosed.RemoveAll(e => CaretOffset <= e.Open || CaretOffset > e.Close || e.Close >= Snapshot.Length);
 
 	public bool TryAutoClose(char character) {
 		if (HasSelection && Array.FindIndex(AutoClosingPairs, p => p.Open == character) is >= 0 and int surround) {
@@ -913,12 +958,11 @@ public sealed class TextView : ITextView
 
 		char afterCaret = CaretOffset < Snapshot.Length ? Snapshot[CaretOffset] : '\0';
 
-		if (afterCaret == character && _autoClosed.Contains(CaretOffset) &&
-			Array.Exists(AutoClosingPairs, p => p.Close == character)) {
+		if (afterCaret == character && AutoClosedAt(CaretOffset, character) is >= 0 and int tracked) {
 			bool escaped = character is '\'' or '"' && CaretOffset > 0 && Snapshot[CaretOffset - 1] == '\\';
 
 			if (!escaped) {
-				_autoClosed.Remove(CaretOffset);
+				_autoClosed.RemoveAt(tracked);
 				MoveTo(CaretOffset + 1, extend: false);
 				return true;
 			}
@@ -950,10 +994,11 @@ public sealed class TextView : ITextView
 		Buffer.Insert(at, [character, close]);
 		Buffer.EndEdit();
 
+		ShiftAutoClosed(at, 2);
 		SyncSnapshot(at);
 		MoveTo(at + 1, extend: false);
 
-		_autoClosed.Add(at + 1);
+		_autoClosed.Add((at, at + 1));
 
 		return true;
 	}
@@ -972,28 +1017,24 @@ public sealed class TextView : ITextView
 
 		Buffer.SetEditKind(TextBuffer.EditKind.DeletingLeft);
 
-		if (_autoClosed.Contains(CaretOffset) && CaretOffset > 0 && CaretOffset < Snapshot.Length &&
-			Array.Exists(AutoClosingPairs,
-				p => p.Open == Snapshot[CaretOffset - 1] && p.Close == Snapshot[CaretOffset])) {
+		if (CaretOffset < Snapshot.Length && AutoClosedAt(CaretOffset, Snapshot[CaretOffset]) is >= 0 and int tracked && _autoClosed[tracked].Open == CaretOffset - 1) {
 			int pairStart = CaretOffset - 1;
-
-			_autoClosed.Clear();
 
 			Buffer.BeginEdit();
 			Buffer.Delete(pairStart, 2);
 			Buffer.EndEdit();
 
+			ShiftAutoClosed(pairStart, -2);
 			SyncSnapshot(pairStart);
 			MoveTo(pairStart, extend: false);
 			return;
 		}
 
-		_autoClosed.Clear();
-
 		int start = CaretOffset - 1;
 		if (start > 0 && Snapshot[start] == '\n' && Snapshot[start - 1] == '\r') start--;
 		else if (start > 0 && char.IsLowSurrogate(Snapshot[start]) && char.IsHighSurrogate(Snapshot[start - 1])) start--;
 
+		ShiftAutoClosed(start, start - CaretOffset);
 		Buffer.Delete(start, CaretOffset - start);
 		SyncSnapshot(start);
 		MoveTo(start, extend: false);
@@ -1008,12 +1049,12 @@ public sealed class TextView : ITextView
 		if (CaretOffset >= Snapshot.Length) return;
 
 		Buffer.SetEditKind(TextBuffer.EditKind.DeletingRight);
-		_autoClosed.Clear();
 
 		int end = CaretOffset + 1;
 		if (Snapshot[CaretOffset] == '\r' && end < Snapshot.Length && Snapshot[end] == '\n') end++;
 		else if (char.IsHighSurrogate(Snapshot[CaretOffset]) && end < Snapshot.Length && char.IsLowSurrogate(Snapshot[end])) end++;
 
+		ShiftAutoClosed(CaretOffset, CaretOffset - end);
 		Buffer.Delete(CaretOffset, end - CaretOffset);
 		SyncSnapshot(CaretOffset);
 		MoveTo(CaretOffset, extend: false);

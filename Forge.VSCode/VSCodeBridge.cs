@@ -33,8 +33,6 @@ public sealed class VSCodeBridge(ICommandRegistry commands, ICommandHost host) :
 			JsonObject denied = [];
 
 			if (Permissions is { } permissions) {
-				permissions.Reconcile(extension.Identifier, extension.Version);
-
 				foreach (Forge.Core.PermissionRule rule in permissions.Rules(extension.Identifier, extension.Version)) {
 					JsonObject bucket = rule.Allowed ? grants : denied;
 

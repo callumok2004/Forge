@@ -5,6 +5,7 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\Forge.Common\Forge.Common.csproj" />
+		<ProjectReference Include="..\Forge.Terminal\Forge.Terminal.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

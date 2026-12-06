@@ -367,6 +367,8 @@ public sealed class DebugConsoleView : Panel
 
 		DebugVariable? result = await evaluate(expression).ConfigureAwait(false);
 
+		if (result is { Value.Length: 0, VariablesReference: 0 }) return;
+
 		Post?.Invoke(() => {
 			Invalidate(_entries.Count);
 			_entries.Add(result is null

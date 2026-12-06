@@ -544,6 +544,8 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 
 		views.AddView(new ViewDescriptor("workbench.explorer.fileView", "Folders", Sidebar.ExplorerId, () => workbench.Sidebar.Explorer) {
 			Actions = [
+				new ViewAction("explorer.newFile", Codicon.NewFile, "New File..."),
+				new ViewAction("explorer.newFolder", Codicon.NewFolder, "New Folder..."),
 				new ViewAction("workbench.files.action.refreshFilesExplorer", Codicon.Refresh, "Refresh Explorer"),
 				new ViewAction("workbench.files.action.collapseExplorerFolders", Codicon.CollapseAll, "Collapse Folders in Explorer"),
 			],
@@ -1374,6 +1376,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			workbench.Sidebar.Extensions.Post = post;
 			workbench.Sidebar.Extensions.OpenDetails = id => OpenExtensionDetails(workbench, catalog, id, refresh, post);
 			workbench.Sidebar.Extensions.Catalog = catalog;
+			workbench.Sidebar.Extensions.ShowQuickPick = (placeholder, items, picked) => workbench.QuickInput.Show(new Commands.ListQuickPick(placeholder, items, picked));
 			refresh();
 		});
 	}

@@ -14,11 +14,14 @@ public sealed class DebugSession : IDisposable
 	private bool _configurationDone;
 	private bool _disposed;
 
-	public DebugSession(string id, DebugConfiguration configuration, ProcessStartInfo adapter) {
+	public DebugSession(string id, DebugConfiguration configuration, ProcessStartInfo adapter) : this(id, configuration, new DapConnection(adapter)) {
+	}
+
+	public DebugSession(string id, DebugConfiguration configuration, DapConnection connection) {
 		Id = id;
 		Configuration = configuration;
 
-		_connection = new DapConnection(adapter);
+		_connection = connection;
 		_connection.Event += OnEvent;
 		_connection.Log += line => Log?.Invoke(line);
 		_connection.Exited += code => Terminate($"The debug adapter exited with code {code}.");

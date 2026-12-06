@@ -733,6 +733,18 @@ const documentHandlers = {
 
 const commandHandlers = new Map();
 const webviewProviders = new Map();
+const providerWaiters = new Map();
+
+function waitForProvider(viewId) {
+	const provider = webviewProviders.get(viewId);
+	if (provider) return Promise.resolve(provider);
+
+	return new Promise(resolve => {
+		const waiters = providerWaiters.get(viewId) ?? [];
+		waiters.push(resolve);
+		providerWaiters.set(viewId, waiters);
+	});
+}
 
 function toPlain(value) {
 	if (value === undefined || value === null) return value ?? null;
@@ -1193,6 +1205,8 @@ const window = {
 
 	registerWebviewViewProvider(viewId, provider) {
 		webviewProviders.set(viewId, provider);
+		providerWaiters.get(viewId)?.forEach(resolve => resolve(provider));
+		providerWaiters.delete(viewId);
 		send("webview/registerProvider", { viewId });
 		return new Disposable(() => {
 			webviewProviders.delete(viewId);
@@ -2209,4 +2223,4 @@ const api = {
 };
 
 module.exports = api;
-module.exports.__forge = { connect, state, applyState, dispatchEvent, commandHandlers, webviewProviders, webviews, createWebview, documentHandlers, registerExtension, uriHandlers, Uri };
+module.exports.__forge = { connect, state, applyState, dispatchEvent, commandHandlers, webviewProviders, waitForProvider, webviews, createWebview, documentHandlers, registerExtension, uriHandlers, Uri };

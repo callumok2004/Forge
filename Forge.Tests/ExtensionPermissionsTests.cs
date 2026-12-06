@@ -24,15 +24,14 @@ public class ExtensionPermissionsTests
 	}
 
 	[Fact]
-	public void VersionChangeResetsRules() {
+	public void VersionChangeKeepsRules() {
 		ExtensionPermissions permissions = Create(out string path);
 
 		try {
 			permissions.Set("anthropic.claude-code", "2.1.0", "network", "api.anthropic.com", true);
 
-			Assert.True(permissions.Reconcile("anthropic.claude-code", "2.1.1"));
-			Assert.Empty(permissions.Rules("anthropic.claude-code", "2.1.0"));
-			Assert.Empty(permissions.Rules("anthropic.claude-code", "2.1.1"));
+			Assert.Single(new ExtensionPermissions(path).Rules("anthropic.claude-code", "2.1.1"));
+			Assert.Single(permissions.Rules("anthropic.claude-code", "2.1.0"));
 		}
 		finally {
 			File.Delete(path);

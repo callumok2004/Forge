@@ -91,7 +91,63 @@ public static class GalleryClient
 		return found;
 	}
 
+	public static async Task<List<GalleryExtension>> VersionsAsync(string id, CancellationToken cancellation) {
+		using JsonDocument? document = await SendAsync([(FilterExtensionName, id)], 1, 0, IncludeFiles | IncludeVersionProperties | ExcludeNonValidated | IncludeAssetUri, cancellation).ConfigureAwait(false);
+
+		List<GalleryExtension> results = [];
+
+		if (document is null || Extensions(document) is not { } extensions) return results;
+
+		foreach (JsonElement extension in extensions.EnumerateArray()) {
+			if (!extension.TryGetProperty("versions", out JsonElement versions)) continue;
+
+			Dictionary<string, JsonElement> picked = [];
+			List<string> order = [];
+
+			foreach (JsonElement version in versions.EnumerateArray()) {
+				if (Text(version, "version") is not { } number) continue;
+
+				string? platform = Text(version, "targetPlatform");
+
+				if (platform is not (null or "universal" or Platform)) continue;
+
+				if (!picked.ContainsKey(number)) order.Add(number);
+				else if (platform != Platform) continue;
+
+				picked[number] = version;
+			}
+
+			foreach (string number in order) {
+				if (Parse(extension, picked[number]) is { } parsed) results.Add(parsed);
+			}
+
+			break;
+		}
+
+		return results;
+	}
+
 	private static async Task<List<GalleryExtension>> QueryAsync(IReadOnlyList<(int Type, string Value)> criteria, int pageSize, int sortBy, CancellationToken cancellation) {
+		using JsonDocument? document = await SendAsync(criteria, pageSize, sortBy, IncludeFiles | IncludeCategoryAndTags | IncludeVersionProperties | ExcludeNonValidated | IncludeAssetUri | IncludeStatistics | IncludeLatestVersionOnly, cancellation).ConfigureAwait(false);
+
+		List<GalleryExtension> results = [];
+
+		if (document is null || Extensions(document) is not { } extensions) return results;
+
+		foreach (JsonElement extension in extensions.EnumerateArray()) {
+			if (extension.TryGetProperty("versions", out JsonElement versions) && Pick(versions) is { } version && Parse(extension, version) is { } parsed) results.Add(parsed);
+		}
+
+		return results;
+	}
+
+	private static JsonElement? Extensions(JsonDocument document) {
+		if (!document.RootElement.TryGetProperty("results", out JsonElement resultSets) || resultSets.GetArrayLength() == 0) return null;
+
+		return resultSets[0].TryGetProperty("extensions", out JsonElement extensions) ? extensions : null;
+	}
+
+	private static async Task<JsonDocument?> SendAsync(IReadOnlyList<(int Type, string Value)> criteria, int pageSize, int sortBy, int flags, CancellationToken cancellation) {
 		JsonArray filters = [new JsonObject { ["filterType"] = FilterTarget, ["value"] = "Microsoft.VisualStudio.Code" }, new JsonObject { ["filterType"] = FilterExcludeWithFlags, ["value"] = Unpublished.ToString(System.Globalization.CultureInfo.InvariantCulture) }];
 
 		foreach ((int type, string value) in criteria) {
@@ -101,7 +157,7 @@ public static class GalleryClient
 		JsonObject body = new() {
 			["filters"] = new JsonArray(new JsonObject { ["criteria"] = filters, ["pageNumber"] = 1, ["pageSize"] = pageSize, ["sortBy"] = sortBy, ["sortOrder"] = 0 }),
 			["assetTypes"] = new JsonArray(),
-			["flags"] = IncludeFiles | IncludeCategoryAndTags | IncludeVersionProperties | ExcludeNonValidated | IncludeAssetUri | IncludeStatistics | IncludeLatestVersionOnly,
+			["flags"] = flags,
 		};
 
 		using HttpRequestMessage request = new(HttpMethod.Post, ServiceUrl + "/extensionquery") { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
@@ -109,28 +165,14 @@ public static class GalleryClient
 
 		using HttpResponseMessage response = await Http.SendAsync(request, cancellation).ConfigureAwait(false);
 
-		if (!response.IsSuccessStatusCode) return [];
+		if (!response.IsSuccessStatusCode) return null;
 
 		await using Stream stream = await response.Content.ReadAsStreamAsync(cancellation).ConfigureAwait(false);
-		using JsonDocument document = await JsonDocument.ParseAsync(stream, default, cancellation).ConfigureAwait(false);
-
-		List<GalleryExtension> results = [];
-
-		if (!document.RootElement.TryGetProperty("results", out JsonElement resultSets) || resultSets.GetArrayLength() == 0) return results;
-
-		if (!resultSets[0].TryGetProperty("extensions", out JsonElement extensions)) return results;
-
-		foreach (JsonElement extension in extensions.EnumerateArray()) {
-			if (Parse(extension) is { } parsed) results.Add(parsed);
-		}
-
-		return results;
+		return await JsonDocument.ParseAsync(stream, default, cancellation).ConfigureAwait(false);
 	}
 
-	private static GalleryExtension? Parse(in JsonElement extension) {
+	private static GalleryExtension? Parse(in JsonElement extension, in JsonElement version) {
 		if (Text(extension, "extensionName") is not { } name || !extension.TryGetProperty("publisher", out JsonElement publisher) || Text(publisher, "publisherName") is not { } publisherName) return null;
-
-		if (!extension.TryGetProperty("versions", out JsonElement versions) || Pick(versions) is not { } version) return null;
 
 		List<GalleryFile> files = [];
 
@@ -283,7 +325,7 @@ public static class GalleryClient
 
 			if (VSCodeExtensions.Read(existing) is { } installed && string.Equals(installed.Identifier, extension.Id, StringComparison.OrdinalIgnoreCase) && !string.Equals(Path.GetFullPath(existing), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase)) {
 				try {
-					Directory.Delete(existing, recursive: true);
+					Uninstall(existing);
 				}
 				catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
 				}
@@ -305,7 +347,12 @@ public static class GalleryClient
 			Directory.Delete(directory, recursive: true);
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
-			File.WriteAllText(Path.Combine(directory, RemovalMarker), string.Empty);
+			try {
+				File.WriteAllText(Path.Combine(directory, RemovalMarker), string.Empty);
+			}
+			catch (Exception marker) when (marker is IOException or UnauthorizedAccessException) {
+			}
+
 			throw;
 		}
 	}

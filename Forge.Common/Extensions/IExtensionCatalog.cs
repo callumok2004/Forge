@@ -94,6 +94,8 @@ public interface IExtensionCatalog
 
 	Task InstallAsync(ExtensionEntry entry);
 
+	Task<IReadOnlyList<ExtensionEntry>> VersionsAsync(string id, CancellationToken cancellation);
+
 	Task UninstallAsync(string id);
 
 	IReadOnlyList<PermissionRule> Permissions(string id);

@@ -122,6 +122,115 @@ public sealed partial class ExplorerView
 		}));
 	}
 
+	#region Drag and drop
+
+	private string? _dropFolder;
+
+	private static bool IsWithin(string path, string folder) =>
+		path.Equals(folder, StringComparison.OrdinalIgnoreCase) || path.StartsWith(folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+	private bool CanDrag(int row) => !IsEditing && row >= 0 && row < _visible.Count && _visible[row] is { IsGroup: false } node && !ReferenceEquals(node, _placeholder);
+
+	private string? DropFolderFor(int source, int target) {
+		if (target == ListPanel.NoDrop || source < 0 || source >= _visible.Count) return null;
+
+		string? folder = target >= 0 && target < _visible.Count ? _visible[target] switch {
+			{ IsGroup: true } => null,
+			{ IsDirectory: true } directory => directory.FullPath,
+			var file => Path.GetDirectoryName(file.FullPath),
+		} : RootPath;
+
+		if (folder is null) return null;
+
+		FileNode dragged = _visible[source];
+
+		if (dragged.IsDirectory && IsWithin(folder, dragged.FullPath)) return null;
+
+		return folder;
+	}
+
+	private void DragMoved(int source, int target) {
+		string? folder = DropFolderFor(source, target);
+
+		if (folder == _dropFolder) return;
+
+		_dropFolder = folder;
+		_list.Repaint();
+	}
+
+	private void Drop(int source, int target, bool copy) {
+		string? folder = DropFolderFor(source, target);
+		_dropFolder = null;
+
+		if (folder is null || source < 0 || source >= _visible.Count) return;
+
+		FileNode node = _visible[source];
+		string from = node.FullPath;
+		string? parent = Path.GetDirectoryName(from);
+
+		if (copy) {
+			Transfer(from, folder, node.IsDirectory, copy: true);
+			return;
+		}
+
+		if (parent is not null && parent.Equals(folder.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)) return;
+
+		if (Core.Settings.Current.GetBoolean("explorer.confirmDragAndDrop") ?? true) {
+			ConfirmDialog.Show($"Are you sure you want to move '{node.Name}' into '{Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar))}'?", string.Empty, "Move", () => Transfer(from, folder, node.IsDirectory, copy: false), Codicon.Info);
+			return;
+		}
+
+		Transfer(from, folder, node.IsDirectory, copy: false);
+	}
+
+	private void Transfer(string source, string folder, bool directory, bool copy) {
+		string name = Path.GetFileName(source.TrimEnd(Path.DirectorySeparatorChar));
+		string destination = Path.Combine(folder, name);
+		bool exists = File.Exists(destination) || Directory.Exists(destination);
+
+		if (copy) {
+			if (exists) destination = IncrementName(folder, name, directory);
+
+			try {
+				if (directory) CopyDirectory(source, destination);
+				else File.Copy(source, destination);
+			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
+			}
+
+			Reload([folder]);
+			return;
+		}
+
+		if (exists) {
+			ConfirmDialog.Show($"A file or folder with the name '{name}' already exists in the destination folder. Do you want to replace it?", "This action is irreversible!", "Replace", () => {
+				if (!RecycleBin.Send(destination)) return;
+
+				Deleted?.Invoke(destination);
+				MoveEntry(source, destination, directory, folder);
+			}, Codicon.Warning);
+			return;
+		}
+
+		MoveEntry(source, destination, directory, folder);
+	}
+
+	private void MoveEntry(string source, string destination, bool directory, string folder) {
+		try {
+			if (directory) Directory.Move(source, destination);
+			else File.Move(source, destination);
+
+			Renamed?.Invoke(source, destination);
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
+			return;
+		}
+
+		Reload([folder, Path.GetDirectoryName(source) ?? source]);
+	}
+
+	#endregion
+
 	#region Commands
 
 	public void NewFile() => BeginCreate(EditMode.NewFile);

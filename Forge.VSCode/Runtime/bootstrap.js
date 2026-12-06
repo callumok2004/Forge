@@ -131,8 +131,7 @@ rpc.on("commands/invoke", async params => {
 });
 
 rpc.on("webview/resolve", async params => {
-	const provider = forge.webviewProviders.get(params.viewId);
-	if (!provider) throw new Error(`unknown webview ${params.viewId}`);
+	const provider = await forge.waitForProvider(params.viewId);
 
 	const view = forge.createWebview(params.viewId, params.title ?? params.viewId, false, params.root);
 	await provider.resolveWebviewView(view, { state: undefined }, { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) });

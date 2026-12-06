@@ -41,18 +41,6 @@ public sealed class ExtensionPermissions
 		lock (_sync) return Current(id, version) is { } set ? [.. set.Rules] : [];
 	}
 
-	public bool Reconcile(string id, string version) {
-		lock (_sync) {
-			if (!_sets.TryGetValue(id, out ExtensionPermissionSet? set) || set.Version == version) return false;
-
-			_sets.Remove(id);
-			Save();
-		}
-
-		Changed?.Invoke(id);
-		return true;
-	}
-
 	public void Set(string id, string version, string kind, string target, bool allowed) {
 		lock (_sync) {
 			ExtensionPermissionSet set = Current(id, version) ?? (_sets[id] = new ExtensionPermissionSet { Version = version });
@@ -88,11 +76,8 @@ public sealed class ExtensionPermissions
 	private ExtensionPermissionSet? Current(string id, string version) {
 		if (!_sets.TryGetValue(id, out ExtensionPermissionSet? set)) return null;
 
-		if (set.Version == version) return set;
-
-		_sets.Remove(id);
-		Save();
-		return null;
+		set.Version = version;
+		return set;
 	}
 
 	private void Save() {
