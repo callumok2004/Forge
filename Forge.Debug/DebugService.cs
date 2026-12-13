@@ -13,13 +13,15 @@ public sealed class DebugService : IDebug, IDisposable
 
 	private LaunchConfigurations _launch = new();
 	private DebugSession? _session;
+	private readonly List<DebugSession> _sessions = [];
+	private readonly Dictionary<DebugSession, bool> _noDebug = [];
+	private readonly Dictionary<DebugSession, HashSet<string>> _sentPaths = [];
 	private string? _selected;
 	private int _focusedFrameId = -1;
 	private int _sessionCounter;
 	private bool _disposed;
 	private string? _pendingLaunch;
 	private bool _ignoreBreakpointChanges;
-	private readonly HashSet<string> _sentPaths = new(StringComparer.OrdinalIgnoreCase);
 	private readonly Dictionary<int, (string Path, int Line)> _adapterBreakpoints = [];
 
 	private Action? _stateChanged;
@@ -68,8 +70,13 @@ public sealed class DebugService : IDebug, IDisposable
 
 	public void SelectConfiguration(string name) {
 		_selected = name;
+
+		if (Array.Find(Snapshot(), session => session.Configuration.Name == name) is { } running) FocusSession(running.Id);
+
 		_modelChanged?.Invoke();
 	}
+
+	public bool IsRunning(string? configuration) => configuration is not null && Array.Exists(Snapshot(), session => session.Configuration.Name == configuration);
 
 	public void SetLaunchOption(string configuration, int index, bool enabled, string? value) {
 		if (_launch.Find(configuration) is not { } found || (uint)index >= (uint)found.Options.Count) return;
@@ -140,18 +147,19 @@ public sealed class DebugService : IDebug, IDisposable
 	}
 
 	public bool StartDebugging(string? configurationName, bool noDebug) {
-		if (_session is null) ReloadConfigurations();
+		if (Snapshot().Length == 0) ReloadConfigurations();
 
 		return StartDebugging(configurationName, noDebug, skipPreLaunch: false);
 	}
 
 	private bool StartDebugging(string? configurationName, bool noDebug, bool skipPreLaunch) {
-		if (_session is not null) {
-			Report("A debug session is already running.");
+		string? name = configurationName ?? _selected;
+
+		if (Snapshot().FirstOrDefault(running => running.Configuration.Name == name) is { } existing) {
+			Report($"\"{name}\" is already running.");
+			FocusSession(existing.Id);
 			return false;
 		}
-
-		string? name = configurationName ?? _selected;
 
 		if (name is null || _launch.Find(name) is not { } configuration) {
 			Report($"No launch configuration named \"{name}\" in launch.json.");
@@ -206,30 +214,35 @@ public sealed class DebugService : IDebug, IDisposable
 		};
 
 		session.SendBreakpoints = SendBreakpointsAsync;
-		session.Output += value => _output?.Invoke(value);
-		session.Log += line => _output?.Invoke(new DebugOutput("console", line + "\n", null, 0));
+		session.Output += value => _output?.Invoke(value with { SessionId = session.Id });
+		session.Log += line => _output?.Invoke(new DebugOutput("console", line + "\n", null, 0) { SessionId = session.Id });
 		session.ThreadsChanged += () => _modelChanged?.Invoke();
 		session.BreakpointChanged += OnBreakpointChanged;
 		session.ProcessStarted += pid => ProcessStarted?.Invoke(session.Id, resolved.Name, pid);
 
 		session.Stopped += (_, _) => {
+			if (!ReferenceEquals(_session, session)) {
+				_session = session;
+				_selected = session.Configuration.Name;
+				ClearCallStack();
+			}
+
 			_ = RefreshCallStackAsync(session);
 			_stateChanged?.Invoke();
 		};
 
 		session.Continued += () => {
+			if (!ReferenceEquals(_session, session)) return;
+
 			ClearCallStack();
 			_stateChanged?.Invoke();
 		};
 
 		session.Terminated += reason => {
-			if (reason is { Length: > 0 }) Report(reason);
+			if (reason is { Length: > 0 }) Report(reason, session.Id);
 
-			if (!ReferenceEquals(_session, session)) return;
+			if (!Remove(session)) return;
 
-			_session = null;
-			ClearCallStack();
-			_stateChanged?.Invoke();
 			SessionEnded?.Invoke(session.Id);
 
 			if (resolved.PostDebugTask is { Length: > 0 } after) {
@@ -247,9 +260,15 @@ public sealed class DebugService : IDebug, IDisposable
 		session.RunInTerminalRequested += (commandLine, cwd) =>
 			TaskRunner?.Invoke(session.Configuration.Name, commandLine, cwd, [], null!);
 
+		lock (_sessions) {
+			_sessions.Add(session);
+			_noDebug[session] = noDebug;
+			_sentPaths[session] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		}
+
 		_session = session;
-		_sessionNoDebug = noDebug;
-		_focusedFrameId = -1;
+		_selected = session.Configuration.Name;
+		ClearCallStack();
 
 		SessionStarted?.Invoke(session.Id);
 		_ = StartSessionAsync(session);
@@ -285,8 +304,62 @@ public sealed class DebugService : IDebug, IDisposable
 		return true;
 	}
 
-	private void Report(string message) =>
-		_output?.Invoke(new DebugOutput("console", message + (char)10, null, 0));
+	private void Report(string message, string? sessionId = null) =>
+		_output?.Invoke(new DebugOutput("console", message + (char)10, null, 0) { SessionId = sessionId });
+
+	private bool Remove(DebugSession session) {
+		DebugSession? fallback;
+
+		lock (_sessions) {
+			if (!_sessions.Remove(session)) return false;
+
+			_noDebug.Remove(session);
+			_sentPaths.Remove(session);
+			fallback = _sessions.Count > 0 ? _sessions[^1] : null;
+		}
+
+		if (ReferenceEquals(_session, session)) {
+			_session = fallback;
+			ClearCallStack();
+
+			if (_session is { State: DebugState.Stopped } next) _ = RefreshCallStackAsync(next);
+		}
+
+		_stateChanged?.Invoke();
+		return true;
+	}
+
+	private DebugSession[] Snapshot() {
+		lock (_sessions) return [.. _sessions];
+	}
+
+	public IReadOnlyList<DebugSessionInfo> GetSessions() =>
+		[.. Snapshot().Select(static session => new DebugSessionInfo(session.Id, session.Configuration.Name, session.State))];
+
+	public string? GetFocusedSession() => _session?.Id;
+
+	public void FocusSession(string id) {
+		if (Find(id) is not { } session || ReferenceEquals(_session, session)) return;
+
+		_session = session;
+		_selected = session.Configuration.Name;
+		ClearCallStack();
+
+		if (session.State == DebugState.Stopped) _ = RefreshCallStackAsync(session);
+
+		_stateChanged?.Invoke();
+	}
+
+	private DebugSession? Find(string id) => Array.Find(Snapshot(), session => session.Id == id);
+
+	public Task<DebugVariable?> EvaluateAsync(string sessionId, string expression, string context) {
+		if (Find(sessionId) is not { } session) return Task.FromResult<DebugVariable?>(null);
+
+		return session.EvaluateAsync(expression, ReferenceEquals(session, _session) ? GetFocusedFrame()?.Id : null, context, HexDisplay);
+	}
+
+	public Task<IReadOnlyList<DebugVariable>> VariablesAsync(string sessionId, int variablesReference) =>
+		Find(sessionId)?.VariablesAsync(variablesReference, HexDisplay) ?? Task.FromResult<IReadOnlyList<DebugVariable>>([]);
 
 	private async Task StartSessionAsync(DebugSession session) {
 		if (!await session.StartAsync().ConfigureAwait(false)) return;
@@ -301,14 +374,12 @@ public sealed class DebugService : IDebug, IDisposable
 		}
 	}
 
-	private bool _sessionNoDebug;
-
 	private (DebugSession Session, string Name, bool NoDebug)? _restart;
 
 	public void RestartSession() {
 		if (_session is not { } session || _restart is not null) return;
 
-		_restart = (session, session.Configuration.Name, _sessionNoDebug);
+		_restart = (session, session.Configuration.Name, _noDebug.GetValueOrDefault(session));
 		_ = RestartAsync(session);
 	}
 
@@ -316,12 +387,10 @@ public sealed class DebugService : IDebug, IDisposable
 		await session.StopAsync(disconnect: false, suspend: false).ConfigureAwait(false);
 		await Task.Delay(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
 
-		if (_restart is not { } restart || !ReferenceEquals(restart.Session, session) || !ReferenceEquals(_session, session)) return;
+		if (_restart is not { } restart || !ReferenceEquals(restart.Session, session) || Array.IndexOf(Snapshot(), session) < 0) return;
 
 		_restart = null;
-		_session = null;
-		ClearCallStack();
-		_stateChanged?.Invoke();
+		Remove(session);
 		SessionEnded?.Invoke(session.Id);
 		session.Dispose();
 		StartDebugging(restart.Name, restart.NoDebug);
@@ -622,25 +691,29 @@ public sealed class DebugService : IDebug, IDisposable
 	}
 
 	private Task SendBreakpointsAsync() =>
-		_session is { } session ? SendBreakpointsAsync(session) : Task.CompletedTask;
+		Task.WhenAll([.. Snapshot().Select(SendBreakpointsAsync)]);
 
 	private async Task SendBreakpointsAsync(DebugSession session) {
-		if (!session.IsRunning) return;
+		HashSet<string>? sent;
+
+		lock (_sessions) _sentPaths.TryGetValue(session, out sent);
+
+		if (!session.IsRunning || sent is null) return;
 
 		bool activated = _breakpoints.Activated;
 
 		HashSet<string> current = new(_breakpoints.Paths, StringComparer.OrdinalIgnoreCase);
 
-		foreach (string cleared in _sentPaths) {
+		foreach (string cleared in sent) {
 			if (current.Contains(cleared)) continue;
 
 			await session.SetBreakpointsAsync(cleared, []).ConfigureAwait(false);
 		}
 
-		_sentPaths.Clear();
+		sent.Clear();
 
 		foreach (string path in current) {
-			_sentPaths.Add(path);
+			sent.Add(path);
 			JsonArray payload = [];
 			List<int> lines = [];
 
@@ -715,7 +788,9 @@ public sealed class DebugService : IDebug, IDisposable
 
 		_disposed = true;
 		_breakpoints.Save();
-		_session?.Dispose();
+		foreach (DebugSession session in Snapshot()) session.Dispose();
+
+		lock (_sessions) _sessions.Clear();
 		_session = null;
 	}
 }

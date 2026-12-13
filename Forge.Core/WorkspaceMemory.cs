@@ -36,6 +36,8 @@ public sealed class WorkspaceMemory
 
 	public List<string> PanelGroups { get; set; } = [];
 
+	public int DebugConsoles { get; set; }
+
 	public float PanelHeight { get; set; }
 
 	public bool AuxiliaryOpen { get; set; }

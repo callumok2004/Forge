@@ -149,7 +149,7 @@ rpc.on("webview/visibility", params => {
 });
 
 rpc.on("webview/message", params => {
-	forge.webviews.get(params.id)?.messages.fire(params.message);
+	forge.webviews.get(params.id)?.messages.fire(forge.decodeWebviewMessage(params.message));
 	return null;
 });
 

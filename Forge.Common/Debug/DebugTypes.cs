@@ -61,7 +61,12 @@ public sealed record DebugExceptionInfo(string ExceptionId, string? Description,
 
 public readonly record struct DebugReveal(string Path, int Line, int Column, bool IsTopFrame, DebugExceptionInfo? Exception);
 
-public sealed record DebugOutput(string Category, string Text, string? SourcePath, int Line);
+public sealed record DebugOutput(string Category, string Text, string? SourcePath, int Line)
+{
+	public string? SessionId { get; init; }
+}
+
+public sealed record DebugSessionInfo(string Id, string Name, DebugState State);
 
 public sealed record DebugCapabilities
 {

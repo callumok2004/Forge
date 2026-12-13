@@ -329,6 +329,7 @@ public sealed class LaunchPanel : Panel
 		ITextFont font = Ui.GetFonts().GetUi();
 		ITextFont small = Ui.GetFonts().GetUi(11f, false);
 		string? selectedName = _debugger.GetSelectedConfiguration();
+		IReadOnlyList<DebugSessionInfo> sessions = _debugger.GetSessions();
 		DebugConfiguration? selected = Selected;
 		float left = ScreenX + (PaddingX * scale);
 		float top = ScreenY + (PaddingY * scale);
@@ -356,6 +357,12 @@ public sealed class LaunchPanel : Panel
 					if (row.Text == selectedName) painter.DrawIcon(Codicon.Check, left + (CheckSize * scale / 2f), middle, CheckSize * scale, Theme.MenuForeground);
 
 					painter.DrawText(font, row.Text, left + ((CheckSize + 8f) * scale), baseline, Theme.MenuForeground);
+
+					if (sessions.FirstOrDefault(session => session.Name == row.Text) is { } running) {
+						string status = running.State == DebugState.Stopped ? "Paused" : "Running";
+						painter.DrawText(small, status, ScreenX + Wide - (PaddingX * scale) - small.Measure(status), middle - (small.GetLineHeight() / 2f) + small.GetBaseline(), Theme.DescriptionForeground);
+					}
+
 					break;
 
 				case RowKind.Option when selected is not null && (uint)row.Index < (uint)selected.Options.Count:

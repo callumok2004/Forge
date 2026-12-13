@@ -301,16 +301,10 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			}
 		});
 
-		DebugConsoleView debugConsole = workbench.Panel.DebugConsole;
-		debugConsole.Post = action => workbench.Post(() => {
+		_ = new DebugConsoleSlots(workbench.Panel, debugger, action => workbench.Post(() => {
 			action();
 			window.Invalidate();
-		});
-		debugConsole.Evaluate = expression => debugger.EvaluateAsync(expression, "repl");
-		debugConsole.LoadChildren = debugger.VariablesAsync;
-
-		debugger.SessionStarted += _ => debugConsole.Post(debugConsole.Clear);
-		debugger.OnOutput(value => debugConsole.Append(value.Category, value.Text));
+		}));
 
 		bool debugging = false;
 
@@ -337,6 +331,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			workbench.TitleBar.DebugConfigurations = names;
 			workbench.TitleBar.SelectedDebugConfiguration = debugger.GetSelectedConfiguration();
 			workbench.TitleBar.IsDebugging = debugger.IsActive();
+			workbench.TitleBar.SelectedRunning = debugger.IsRunning(debugger.GetSelectedConfiguration());
 			workbench.TitleBar.IsPaused = debugger.GetState() == DebugState.Stopped;
 		}
 
@@ -583,6 +578,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 
 		if (memory.PanelHeight > 0f) workbench.Panel.Height = memory.PanelHeight;
 
+		workbench.Panel.EnsureDebugConsoles(memory.DebugConsoles);
 		workbench.Panel.RestoreGroups(memory.PanelGroups);
 
 		if (memory.AuxiliaryWidth >= AuxiliaryBar.MinWidth) workbench.Auxiliary.Width = memory.AuxiliaryWidth;
@@ -620,6 +616,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 		memory.PanelOpen = workbench.Panel.IsOpen;
 		memory.PanelView = workbench.Panel.Active.ToString();
 		memory.PanelGroups = [.. workbench.Panel.SaveGroups()];
+		memory.DebugConsoles = workbench.Panel.DebugConsoles.Count;
 		memory.PanelHeight = workbench.Panel.Height;
 		memory.AuxiliaryOpen = workbench.Auxiliary.IsOpen;
 		memory.AuxiliaryWidth = workbench.Auxiliary.Width;

@@ -38,6 +38,40 @@ public sealed class WebviewHost(nint window, ICompositionHost composition, strin
 			}
 			catch { }
 
+			const encode = function (value) {
+				if (value === null || typeof value !== "object") return value;
+
+				if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
+					const bytes = value instanceof ArrayBuffer ? new Uint8Array(value) : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+					let binary = "";
+					for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+					return { $$forgeBuffer$$: btoa(binary), type: value instanceof ArrayBuffer ? "ArrayBuffer" : value.constructor.name };
+				}
+
+				if (Array.isArray(value)) return value.map(encode);
+				if (typeof value.toJSON === "function") return value;
+
+				const result = {};
+				for (const key of Object.keys(value)) result[key] = encode(value[key]);
+				return result;
+			};
+
+			const decode = function (value) {
+				if (value === null || typeof value !== "object") return value;
+				if (Array.isArray(value)) return value.map(decode);
+
+				if (typeof value.$$forgeBuffer$$ === "string") {
+					const binary = atob(value.$$forgeBuffer$$);
+					const bytes = new Uint8Array(binary.length);
+					for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+					const View = value.type !== "ArrayBuffer" && typeof window[value.type] === "function" ? window[value.type] : null;
+					return View ? new View(bytes.buffer) : bytes.buffer;
+				}
+
+				for (const key of Object.keys(value)) value[key] = decode(value[key]);
+				return value;
+			};
+
 			window.acquireVsCodeApi = function () {
 				if (acquired) throw new Error("An instance of the VS Code API has already been acquired");
 
@@ -45,7 +79,7 @@ public sealed class WebviewHost(nint window, ICompositionHost composition, strin
 
 				return {
 					postMessage: function (message, transfer) {
-						window.chrome.webview.postMessage(message);
+						window.chrome.webview.postMessage(encode(message));
 					},
 					getState: function () {
 						return state;
@@ -64,7 +98,7 @@ public sealed class WebviewHost(nint window, ICompositionHost composition, strin
 			};
 
 			window.chrome.webview.addEventListener("message", function (event) {
-				window.postMessage(event.data, "*");
+				window.postMessage(decode(event.data), "*");
 			});
 
 			const applyKind = function () {

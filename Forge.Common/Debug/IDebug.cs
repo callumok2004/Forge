@@ -121,4 +121,14 @@ public interface IDebug
 	void OnModelChanged(Action handler);
 
 	void OnOutput(Action<DebugOutput> handler);
+
+	IReadOnlyList<DebugSessionInfo> GetSessions();
+
+	string? GetFocusedSession();
+
+	void FocusSession(string id);
+
+	Task<DebugVariable?> EvaluateAsync(string sessionId, string expression, string context);
+
+	Task<IReadOnlyList<DebugVariable>> VariablesAsync(string sessionId, int variablesReference);
 }

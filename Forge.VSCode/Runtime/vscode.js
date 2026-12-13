@@ -1884,6 +1884,33 @@ class CancellationTokenSource {
 
 const webviews = new Map();
 
+function encodeWebviewMessage(value) {
+	if (value === null || typeof value !== "object") return value;
+	if (value instanceof ArrayBuffer) return { $$forgeBuffer$$: Buffer.from(value).toString("base64"), type: "ArrayBuffer" };
+	if (ArrayBuffer.isView(value)) return { $$forgeBuffer$$: Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString("base64"), type: value.constructor.name };
+	if (Array.isArray(value)) return value.map(encodeWebviewMessage);
+	if (typeof value.toJSON === "function") return value;
+
+	const result = {};
+	for (const key of Object.keys(value)) result[key] = encodeWebviewMessage(value[key]);
+	return result;
+}
+
+function decodeWebviewMessage(value) {
+	if (value === null || typeof value !== "object") return value;
+	if (Array.isArray(value)) return value.map(decodeWebviewMessage);
+
+	if (typeof value.$$forgeBuffer$$ === "string") {
+		const bytes = Buffer.from(value.$$forgeBuffer$$, "base64");
+		const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+		const View = value.type !== "ArrayBuffer" && typeof globalThis[value.type] === "function" ? globalThis[value.type] : null;
+		return View ? new View(buffer) : buffer;
+	}
+
+	for (const key of Object.keys(value)) value[key] = decodeWebviewMessage(value[key]);
+	return value;
+}
+
 function webviewRelative(root, uri) {
 	const target = (uri && (uri.fsPath ?? uri.path)) ?? String(uri ?? "");
 	const normalised = target.split("\\").join("/").replace(/^\/(?=[a-zA-Z]:)/, "");
@@ -1906,7 +1933,7 @@ function createWebview(id, title, panel, root) {
 		options: {},
 		cspSource: "https://forge-webview",
 		onDidReceiveMessage: messages.event,
-		postMessage: message => call("webview/postMessage", { id, message }).then(() => true),
+		postMessage: message => call("webview/postMessage", { id, message: encodeWebviewMessage(message) }).then(() => true),
 		asWebviewUri: uri => Uri.parse(`https://forge-webview/${webviewRelative(root, uri)}`),
 	};
 
@@ -2223,4 +2250,4 @@ const api = {
 };
 
 module.exports = api;
-module.exports.__forge = { connect, state, applyState, dispatchEvent, commandHandlers, webviewProviders, waitForProvider, webviews, createWebview, documentHandlers, registerExtension, uriHandlers, Uri };
+module.exports.__forge = { decodeWebviewMessage, connect, state, applyState, dispatchEvent, commandHandlers, webviewProviders, waitForProvider, webviews, createWebview, documentHandlers, registerExtension, uriHandlers, Uri };

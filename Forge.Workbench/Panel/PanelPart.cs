@@ -35,17 +35,18 @@ public sealed class PanelPart : Panel, IDisposable, IViewPart
 	private readonly List<TerminalSession> _terminals = [];
 	private readonly Dictionary<TerminalSession, string> _taskNames = [];
 	private readonly Panel _title;
-	private readonly PanelTab[] _tabs;
-	private readonly PanelPaneHeader[] _headers;
+	private readonly List<PanelTab> _tabs = [];
+	private readonly List<PanelPaneHeader> _headers = [];
 	private readonly List<List<PanelView>> _groups = [];
-	private readonly float[] _weights = [1f, 1f, 1f, 1f, 1f];
+	private readonly List<float> _weights = [1f, 1f, 1f, 1f, 1f];
 	private readonly List<Splitter> _sashes = [];
 	private PixelRect? _dropHighlight;
 	private int _dropIndex = -1;
 	private bool _dropSplit;
 
 	private const float MinimumPaneWidth = 120f;
-	private readonly Panel[] _views;
+	private readonly List<Panel> _views;
+	private readonly List<(PanelView View, DebugConsoleView Console, ActionButton Search, ActionButton Clear)> _consoles = [];
 	private readonly ActionButton _newTerminal;
 	private readonly ActionButton _splitTerminal;
 	private readonly ActionButton _killTerminal;
@@ -53,8 +54,6 @@ public sealed class PanelPart : Panel, IDisposable, IViewPart
 	private readonly ActionButton _clearOutput;
 	private readonly SelectBox _channel;
 	private string[] _channelNames = [];
-	private readonly ActionButton _consoleSearch;
-	private readonly ActionButton _consoleClear;
 
 	private const float FilterInHeaderMinimumWidth = 600f;
 	private const float FilterInHeaderMaximumHeight = 100f;
@@ -107,8 +106,8 @@ public sealed class PanelPart : Panel, IDisposable, IViewPart
 		_newTerminal.Action = () => NewTerminal(TerminalProfiles.Default(Profiles, DefaultProfile));
 		_clearOutput = TitleAction(Codicon.ClearAll, "Clear Output");
 		_clearOutput.Action = () => {
-			if (ReferenceEquals(_clearOutput.Parent, _title) && Active == PanelView.DebugConsole) {
-				DebugConsole.Clear();
+			if (ReferenceEquals(_clearOutput.Parent, _title) && ConsoleOf(Active) is { } console) {
+				console.Clear();
 				return;
 			}
 
@@ -119,28 +118,13 @@ public sealed class PanelPart : Panel, IDisposable, IViewPart
 		_channel = new SelectBox { Name = "Channel", Dock = DockType.Right, Changed = ActivateChannel };
 		_title.AddChild(_channel);
 
-		DebugConsole.Filter.Dock = DockType.None;
-
-		_tabs = new PanelTab[ViewTitles.Length];
-
 		for (int i = 0; i < ViewTitles.Length; i++) {
 			PanelView view = (PanelView)i;
-			_tabs[i] = new PanelTab(ViewTitles[i], ViewIcons[i]) { Action = () => Show(view), DragMoved = (x, y) => PreviewDrop(view, x, y), DragReleased = (x, y) => DropView(view, x, y) };
+			_tabs.Add(CreateTab(view, ViewTitles[i], ViewIcons[i]));
 			_title.AddChild(_tabs[i]);
-		}
-
-		_headers = new PanelPaneHeader[ViewTitles.Length];
-
-		for (int i = 0; i < ViewTitles.Length; i++) {
-			PanelView view = (PanelView)i;
-			_headers[i] = new PanelPaneHeader(ViewTitles[i]) { Visible = false, Clicked = () => Show(view), DragMoved = (x, y) => PreviewDrop(view, x, y), DragReleased = (x, y) => DropView(view, x, y) };
+			_headers.Add(CreateHeader(view, ViewTitles[i]));
 			_groups.Add([view]);
 		}
-
-		_consoleSearch = new ActionButton { Name = "DebugConsoleFind", Icon = Codicon.Search, Foreground = Theme.ChromeForeground, HoverBackground = Theme.ListHoverBackground, Radius = Metrics.RadiusSmall, Action = () => DebugConsole.Filter.RequestFocus() };
-		_consoleClear = new ActionButton { Name = "DebugConsoleClear", Icon = Codicon.ClearAll, Foreground = Theme.ChromeForeground, HoverBackground = Theme.ListHoverBackground, Radius = Metrics.RadiusSmall, Action = () => DebugConsole.Clear() };
-		_headers[(int)PanelView.DebugConsole].AddChild(_consoleSearch);
-		_headers[(int)PanelView.DebugConsole].AddChild(_consoleClear);
 
 		AddChild(_title);
 
@@ -150,8 +134,61 @@ public sealed class PanelPart : Panel, IDisposable, IViewPart
 
 		foreach (PanelPaneHeader header in _headers) AddChild(header);
 
+		RegisterConsole(PanelView.DebugConsole, DebugConsole);
 		SyncView();
 	}
+
+	private PanelTab CreateTab(PanelView view, string title, Codicon icon) =>
+		new(title, icon) { Action = () => Show(view), DragMoved = (x, y) => PreviewDrop(view, x, y), DragReleased = (x, y) => DropView(view, x, y) };
+
+	private PanelPaneHeader CreateHeader(PanelView view, string title) =>
+		new(title) { Visible = false, Clicked = () => Show(view), DragMoved = (x, y) => PreviewDrop(view, x, y), DragReleased = (x, y) => DropView(view, x, y) };
+
+	private void RegisterConsole(PanelView view, DebugConsoleView console) {
+		console.Filter.Dock = DockType.None;
+
+		ActionButton search = new() { Name = "DebugConsoleFind", Icon = Codicon.Search, Foreground = Theme.ChromeForeground, HoverBackground = Theme.ListHoverBackground, Radius = Metrics.RadiusSmall, Action = () => console.Filter.RequestFocus() };
+		ActionButton clear = new() { Name = "DebugConsoleClear", Icon = Codicon.ClearAll, Foreground = Theme.ChromeForeground, HoverBackground = Theme.ListHoverBackground, Radius = Metrics.RadiusSmall, Action = console.Clear };
+
+		_headers[(int)view].AddChild(search);
+		_headers[(int)view].AddChild(clear);
+		_consoles.Add((view, console, search, clear));
+	}
+
+	public IReadOnlyList<DebugConsoleView> DebugConsoles => [.. _consoles.Select(static entry => entry.Console)];
+
+	public PanelView DebugConsolePanel(int index) => _consoles[index].View;
+
+	public event Action<DebugConsoleView>? DebugConsoleAdded;
+
+	public void EnsureDebugConsoles(int count) {
+		while (_consoles.Count < count) {
+			int number = _consoles.Count + 1;
+			PanelView view = (PanelView)_views.Count;
+			string title = $"Debug Console {number}";
+			DebugConsoleView console = new();
+
+			_views.Add(console);
+			_weights.Add(1f);
+			_tabs.Add(CreateTab(view, title, Codicon.DebugConsole));
+			_headers.Add(CreateHeader(view, title));
+
+			int after = _groups.FindLastIndex(group => group.Exists(IsConsole));
+			_groups.Insert(after + 1, [view]);
+
+			AddChild(console);
+			AddChild(_headers[^1]);
+			RegisterConsole(view, console);
+			DebugConsoleAdded?.Invoke(console);
+		}
+
+		OrderTabs();
+		SyncView();
+	}
+
+	private bool IsConsole(PanelView view) => _consoles.Exists(entry => entry.View == view);
+
+	private DebugConsoleView? ConsoleOf(PanelView view) => _consoles.Find(entry => entry.View == view).Console;
 
 	private ActionButton TitleAction(Codicon icon, string name) {
 		ActionButton button = new() { Name = name, Icon = icon, Dock = DockType.Right, Foreground = Theme.ChromeForeground, HoverBackground = Theme.ListHoverBackground, Radius = Metrics.RadiusSmall };
@@ -312,6 +349,8 @@ public sealed class PanelPart : Panel, IDisposable, IViewPart
 	}
 
 	public void Show(PanelView view) {
+		if ((uint)view >= (uint)_views.Count) return;
+
 		IsOpen = true;
 		Active = view;
 		ActiveContainer = null;
@@ -353,7 +392,7 @@ public sealed class PanelPart : Panel, IDisposable, IViewPart
 				int colon = part.IndexOf(':');
 				ReadOnlySpan<char> name = colon < 0 ? part : part[..colon];
 
-				if (!Enum.TryParse(name, out PanelView view) || group.Contains(view)) continue;
+				if (!Enum.TryParse(name, out PanelView view) || (uint)view >= (uint)_views.Count || group.Contains(view)) continue;
 
 				group.Add(view);
 
@@ -513,13 +552,13 @@ public sealed class PanelPart : Panel, IDisposable, IViewPart
 		List<PanelView> activeGroup = GroupOf(Active);
 		bool merged = builtIn && activeGroup.Count > 1;
 
-		for (int i = 0; i < _tabs.Length; i++) {
+		for (int i = 0; i < _tabs.Count; i++) {
 			List<PanelView> group = GroupOf((PanelView)i);
 			_tabs[i].Visible = group[0] == (PanelView)i && ((PanelView)i != PanelView.References || _references.Length > 0);
 			_tabs[i].Selected = builtIn && ReferenceEquals(group, activeGroup) && group[0] == (PanelView)i;
 		}
 
-		for (int i = 0; i < _views.Length; i++) {
+		for (int i = 0; i < _views.Count; i++) {
 			bool shown = builtIn && activeGroup.Contains((PanelView)i);
 			_views[i].Visible = shown;
 			_views[i].Dock = shown && merged ? DockType.None : DockType.Fill;
@@ -547,16 +586,15 @@ public sealed class PanelPart : Panel, IDisposable, IViewPart
 		}
 		bool outputMerged = merged && activeGroup.Contains(PanelView.Output);
 		Panel? channelHost = builtIn && !merged && Active == PanelView.Output ? _title : outputMerged ? _headers[(int)PanelView.Output] : null;
-		Panel? clearHost = outputMerged ? _headers[(int)PanelView.Output] : builtIn && !merged && Active is PanelView.Output or PanelView.DebugConsole ? _title : null;
+		Panel? clearHost = outputMerged ? _headers[(int)PanelView.Output] : builtIn && !merged && (Active == PanelView.Output || IsConsole(Active)) ? _title : null;
 
 		MoveAction(_channel, channelHost);
 		MoveAction(_clearOutput, clearHost);
 
-		bool consoleMerged = merged && activeGroup.Contains(PanelView.DebugConsole);
-		bool consoleAlone = builtIn && !merged && Active == PanelView.DebugConsole;
-
-		if (consoleAlone) PlaceFilter(_title);
-		else if (!consoleMerged) PlaceFilter(null);
+		foreach ((PanelView view, DebugConsoleView console, _, _) in _consoles) {
+			if (builtIn && !merged && Active == view) PlaceFilter(console, _title);
+			else if (!(merged && activeGroup.Contains(view))) PlaceFilter(console, null);
+		}
 
 		SyncChannelOptions();
 		InvalidateLayout();
@@ -854,9 +892,11 @@ public sealed class PanelPart : Panel, IDisposable, IViewPart
 			}
 		}
 
-		TextEntry filter = DebugConsole.Filter;
+		foreach ((_, DebugConsoleView console, _, _) in _consoles) {
+			TextEntry filter = console.Filter;
 
-		if (ReferenceEquals(filter.Parent, _title)) {
+			if (!ReferenceEquals(filter.Parent, _title)) continue;
+
 			float height = DebugConsoleView.FilterControlHeight * scale;
 			float available = Wide * 0.3f;
 			filter.Dock = DockType.Right;
@@ -907,7 +947,7 @@ public sealed class PanelPart : Panel, IDisposable, IViewPart
 
 			if (i < group.Count - 1) _sashes[i].SetBounds(right - (sashWidth / 2f), top, sashWidth, height);
 
-			if (group[i] == PanelView.DebugConsole) LayoutConsoleHeader(_headers[view], scale);
+			if (IsConsole(group[i])) LayoutConsoleHeader(_consoles.Find(entry => entry.View == group[i]), _headers[view], scale);
 			else if (group[i] == PanelView.Output) LayoutOutputHeader(_headers[view], scale);
 			else if (group[i] == PanelView.Terminal) LayoutHeaderActions(_headers[view], scale, _killTerminal, _splitTerminal, _profiles, _newTerminal);
 
@@ -915,13 +955,13 @@ public sealed class PanelPart : Panel, IDisposable, IViewPart
 		}
 	}
 
-	private void PlaceFilter(Panel? host) {
-		TextEntry filter = DebugConsole.Filter;
+	private void PlaceFilter(DebugConsoleView console, Panel? host) {
+		TextEntry filter = console.Filter;
 
 		if (ReferenceEquals(filter.Parent, host)) return;
 
 		filter.Parent?.RemoveChild(filter);
-		DebugConsole.FilterInBody = ReferenceEquals(host, DebugConsole);
+		console.FilterInBody = ReferenceEquals(host, console);
 		filter.Dock = ReferenceEquals(host, _title) ? DockType.Right : DockType.None;
 
 		if (host is not null) host.AddChild(filter);
@@ -954,27 +994,27 @@ public sealed class PanelPart : Panel, IDisposable, IViewPart
 		_channel.SetBounds(right - width, (header.Tall - select) / 2f, width, select);
 	}
 
-	private void LayoutConsoleHeader(PanelPaneHeader header, float scale) {
+	private void LayoutConsoleHeader((PanelView View, DebugConsoleView Console, ActionButton Search, ActionButton Clear) entry, PanelPaneHeader header, float scale) {
 		float action = HeaderActionSize * scale;
 		float gap = Metrics.Space4 * scale;
 		float right = header.Wide - gap;
 		float middle = (header.Tall - action) / 2f;
 
-		_consoleClear.SetBounds(right - action, middle, action, action);
+		entry.Clear.SetBounds(right - action, middle, action, action);
 		right -= action + gap;
-		_consoleSearch.SetBounds(right - action, middle, action, action);
+		entry.Search.SetBounds(right - action, middle, action, action);
 		right -= action + gap;
 
-		Panel pane = _views[(int)PanelView.DebugConsole];
+		Panel pane = entry.Console;
 		bool inHeader = !(pane.Wide < FilterInHeaderMinimumWidth * scale && pane.Tall > FilterInHeaderMaximumHeight * scale);
 
-		PlaceFilter(inHeader ? header : DebugConsole);
+		PlaceFilter(entry.Console, inHeader ? header : entry.Console);
 
 		if (!inHeader) return;
 
 		float height = DebugConsoleView.FilterControlHeight * scale;
 		float width = Math.Min(PaneFilterWidth * scale, Math.Max(0f, right - (header.Wide * 0.4f)));
-		DebugConsole.Filter.SetBounds(right - width, (header.Tall - height) / 2f, width, height);
+		entry.Console.Filter.SetBounds(right - width, (header.Tall - height) / 2f, width, height);
 	}
 
 	private void ResizePanes(int boundary, float screenX) {

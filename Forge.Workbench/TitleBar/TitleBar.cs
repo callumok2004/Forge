@@ -160,6 +160,16 @@ public sealed class TitleBar : Panel
 		}
 	}
 
+	public bool SelectedRunning {
+		get;
+		set {
+			if (field == value) return;
+
+			field = value;
+			SyncRunCluster();
+		}
+	}
+
 	public bool IsPaused {
 		get;
 		set {
@@ -224,7 +234,7 @@ public sealed class TitleBar : Panel
 
 	private void SyncRunCluster() {
 		bool shown = DebugConfigurations.Count > 0 || IsDebugging;
-		bool debugging = shown && IsDebugging;
+		bool debugging = shown && IsDebugging && SelectedRunning;
 
 		_runConfiguration.Visible = shown;
 		_runSeparator.Visible = shown;
