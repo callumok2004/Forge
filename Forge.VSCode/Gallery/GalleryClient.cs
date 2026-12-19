@@ -324,11 +324,7 @@ public static class GalleryClient
 			if (existing.EndsWith(".installing", StringComparison.OrdinalIgnoreCase)) continue;
 
 			if (VSCodeExtensions.Read(existing) is { } installed && string.Equals(installed.Identifier, extension.Id, StringComparison.OrdinalIgnoreCase) && !string.Equals(Path.GetFullPath(existing), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase)) {
-				try {
-					Uninstall(existing);
-				}
-				catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
-				}
+				TryRemove(existing);
 			}
 		}
 
@@ -341,19 +337,24 @@ public static class GalleryClient
 	public const string RemovalMarker = ".forge-uninstalled";
 
 	public static void Uninstall(string directory) {
-		if (!Directory.Exists(directory)) return;
+		if (!TryRemove(directory)) throw new IOException($"Could not fully remove {directory}; it will be removed on next start.");
+	}
+
+	public static bool TryRemove(string directory) {
+		if (!Directory.Exists(directory)) return true;
 
 		try {
 			Directory.Delete(directory, recursive: true);
+			return true;
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
 			try {
-				File.WriteAllText(Path.Combine(directory, RemovalMarker), string.Empty);
+				if (Directory.Exists(directory)) File.WriteAllText(Path.Combine(directory, RemovalMarker), string.Empty);
 			}
 			catch (Exception marker) when (marker is IOException or UnauthorizedAccessException) {
 			}
 
-			throw;
+			return false;
 		}
 	}
 

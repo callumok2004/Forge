@@ -47,12 +47,19 @@ public class VSCodeHostTests
 
 		List<string> log = [];
 		host.Log = line => log.Add(line);
+		host.AsyncRequestHandler = (method, _) => method == "permissions/request" ? Task.FromResult<System.Text.Json.Nodes.JsonNode?>(new System.Text.Json.Nodes.JsonObject { ["allowed"] = true, ["remembered"] = true }) : null;
 
 		Assert.True(host.Start(new HostState {
 			WorkspacePath = Directory.GetCurrentDirectory(),
 		}), string.Join("\n", log));
 
-		ActivationResult? result = await host.ActivateAsync(directory).WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+		ActivationResult? result;
+		try {
+			result = await host.ActivateAsync(directory).WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
+		}
+		catch (TimeoutException) {
+			throw new TimeoutException(string.Join("\n", log));
+		}
 
 		Assert.NotNull(result);
 		Assert.Equal("anthropic.claude-code", result!.Id, ignoreCase: true);
@@ -84,11 +91,11 @@ public class VSCodeHostTests
 
 		Assert.True(bridge.IsRunning, string.Join(Environment.NewLine, host.Lines));
 
-		for (int i = 0; i < 100 && bridge.Activated.Count == 0; i++) {
+		for (int i = 0; i < 150 && bridge.Activated.Count == 0; i++) {
 			await Task.Delay(100, TestContext.Current.CancellationToken);
 		}
 
-		Assert.NotEmpty(bridge.Activated);
+		Assert.True(bridge.Activated.Count > 0, string.Join(Environment.NewLine, host.Lines));
 		Assert.NotEmpty(registry.All());
 		Assert.Contains(registry.All(), command => command.GetId().StartsWith("claude", StringComparison.OrdinalIgnoreCase));
 	}
@@ -175,7 +182,7 @@ internal sealed class RecordingHost : ICommandHost
 
 	public void ShowQuickPick(string placeholder, IReadOnlyList<QuickPickItem> items, Action<int> picked) => picked(-1);
 
-	public void ShowMessage(MessageSeverity severity, string message, IReadOnlyList<string> actions, Action<int>? chosen) => chosen?.Invoke(-1);
+	public void ShowMessage(MessageSeverity severity, string message, IReadOnlyList<string> actions, Action<int>? chosen) => chosen?.Invoke(actions is ["Allow", ..] ? 0 : -1);
 
 	public void SetStatusItem(string id, string icon, string text, string? commandId, bool rightAligned = false, int priority = 0) {
 	}

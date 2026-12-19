@@ -18,7 +18,7 @@ public sealed class NodeExtensionHost : IDisposable
 		Directory.CreateDirectory(storageDirectory);
 	}
 
-	public static string RuntimePath => Path.Combine(AppContext.BaseDirectory, "ExtensionHost", "bun.exe");
+	public static string RuntimePath => Path.Combine(AppContext.BaseDirectory, "ExtensionHost", "forge-host.exe");
 
 	public static string BootstrapPath => Path.Combine(AppContext.BaseDirectory, "ExtensionHost", "bootstrap.js");
 
@@ -52,7 +52,6 @@ public sealed class NodeExtensionHost : IDisposable
 				WorkingDirectory = Path.GetDirectoryName(BootstrapPath),
 			};
 
-			startInfo.ArgumentList.Add("--smol");
 			startInfo.ArgumentList.Add(BootstrapPath);
 			startInfo.Environment["FORGE_EXTENSION_HOST"] = "1";
 			startInfo.Environment["FORGE_URI_SCHEME"] = Core.Native.UriLauncher.Scheme;

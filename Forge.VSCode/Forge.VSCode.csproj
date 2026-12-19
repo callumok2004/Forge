@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
 		<RootNamespace>Forge.VSCode</RootNamespace>
-		<BunVersion>1.4.4</BunVersion>
+		<BunVersion>1.5.0</BunVersion>
 		<BunDirectory>$(MSBuildThisFileDirectory)..\third-party\bun\$(BunVersion)\</BunDirectory>
 		<BunExecutable>$(BunDirectory)bun.exe</BunExecutable>
 	</PropertyGroup>
@@ -20,7 +20,15 @@
 		<Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -Command &quot;$ErrorActionPreference='Stop'; $zip=Join-Path $env:TEMP 'forge-bun.zip'; Invoke-WebRequest -Uri 'https://github.com/oven-sh/bun/releases/download/bun-v$(BunVersion)/bun-windows-x64.zip' -OutFile $zip; $out=Join-Path $env:TEMP 'forge-bun'; Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue; Expand-Archive -Path $zip -DestinationPath $out; Copy-Item (Join-Path $out 'bun-windows-x64\bun.exe') '$(BunExecutable)' -Force&quot;" />
 	</Target>
 
+	<PropertyGroup>
+		<ExtensionHostExecutable>$(BaseIntermediateOutputPath)forge-host.exe</ExtensionHostExecutable>
+	</PropertyGroup>
+
+	<Target Name="CompileExtensionHost" AfterTargets="AcquireBun" BeforeTargets="BeforeBuild" Inputs="$(BunExecutable);Host\launcher.js" Outputs="$(ExtensionHostExecutable)">
+		<Exec Command="&quot;$(BunExecutable)&quot; build &quot;$(MSBuildThisFileDirectory)Host\launcher.js&quot; --compile --trim --compile-exec-argv=--smol --no-compile-autoload-dotenv --no-compile-autoload-tsconfig --no-compile-autoload-package-json --windows-hide-console --windows-title=&quot;Forge Extension Host&quot; --windows-description=&quot;Forge Extension Host&quot; --outfile &quot;$(ExtensionHostExecutable)&quot;" />
+	</Target>
+
 	<ItemGroup>
-		<Content Include="$(BunExecutable)" CopyToOutputDirectory="PreserveNewest" Link="ExtensionHost\bun.exe" Visible="false" />
+		<Content Include="$(ExtensionHostExecutable)" CopyToOutputDirectory="PreserveNewest" Link="ExtensionHost\forge-host.exe" Visible="false" />
 	</ItemGroup>
 </Project>

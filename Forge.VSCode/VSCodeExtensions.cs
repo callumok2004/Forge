@@ -51,12 +51,7 @@ public static class VSCodeExtensions
 			try {
 				foreach (string directory in Directory.EnumerateDirectories(root)) {
 					if (File.Exists(Path.Combine(directory, Gallery.GalleryClient.RemovalMarker)) || directory.EndsWith(".installing", StringComparison.OrdinalIgnoreCase)) {
-						try {
-							Directory.Delete(directory, recursive: true);
-						}
-						catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
-						}
-
+						Gallery.GalleryClient.TryRemove(directory);
 						continue;
 					}
 
