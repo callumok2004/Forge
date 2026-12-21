@@ -13,6 +13,9 @@ public sealed class GlobalMemory
 	[JsonIgnore]
 	private string? _folder;
 
+	[JsonIgnore]
+	private bool _accountChanged;
+
 	public List<string> RecentCommands { get; set; } = [];
 
 	public List<string> RecentFolders { get; set; } = [];
@@ -22,6 +25,8 @@ public sealed class GlobalMemory
 	public float PeekRatio { get; set; } = 0.7f;
 
 	public int PeekHeightInLines { get; set; } = 18;
+
+	public string? GitHubAccount { get; set; }
 
 	public List<string> DisabledExtensions { get; set; } = [];
 
@@ -64,6 +69,12 @@ public sealed class GlobalMemory
 		Touch(RecentFolders, folder, MaxRecentFolders);
 	}
 
+	public void SetGitHubAccount(string? account) {
+		GitHubAccount = account;
+		_accountChanged = true;
+		Save();
+	}
+
 	public void TouchFile(string file) => Touch(RecentFiles, file, MaxRecentFolders);
 
 	public void Save() {
@@ -76,6 +87,8 @@ public sealed class GlobalMemory
 		if (_folder is not null) Touch(RecentFolders, _folder, MaxRecentFolders);
 
 		RecentFolders.RemoveAll(static folder => IsInstallDirectory(folder));
+		if (!_accountChanged) GitHubAccount = saved.GitHubAccount;
+
 		Merge(RecentFiles, saved.RecentFiles, MaxRecentFolders);
 
 		try {

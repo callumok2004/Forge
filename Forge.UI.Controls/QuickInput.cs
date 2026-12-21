@@ -44,7 +44,7 @@ public sealed class QuickInput : Panel
 		int registered = _prefixes.FindIndex(entry => entry.Provider == provider);
 
 		Use(provider);
-		_entry.SetText(registered < 0 ? default : _prefixes[registered].Prefix);
+		_entry.SetText(registered < 0 ? provider.GetInitialText() : _prefixes[registered].Prefix);
 		Filter();
 		MakePopup(modal: true);
 		_entry.RequestFocus();
@@ -101,7 +101,14 @@ public sealed class QuickInput : Panel
 		_provider?.Cancel();
 	}
 
-	public override bool OnKeyCodePressed(uint key, KeyModifiers modifiers) => key is VirtualKey.Up or VirtualKey.Down or VirtualKey.PageUp or VirtualKey.PageDown or VirtualKey.Return && _list.Navigate(key);
+	public override bool OnKeyCodePressed(uint key, KeyModifiers modifiers) {
+		if (key != VirtualKey.Return || _provider?.AcceptsText() != true) return Navigate(key);
+
+		Accept(-1);
+		return true;
+	}
+
+	private bool Navigate(uint key) => key is VirtualKey.Up or VirtualKey.Down or VirtualKey.PageUp or VirtualKey.PageDown or VirtualKey.Return && _list.Navigate(key);
 
 	public override void PerformLayout() {
 		float scale = Scale;
@@ -136,6 +143,17 @@ public sealed class QuickInput : Panel
 		float top = _list.ScreenY;
 		float baseline = top + (((RowHeight * Scale) - font.GetLineHeight()) / 2f) + font.GetBaseline();
 
-		painter.DrawText(font, _provider.GetEmptyMessage(), _list.ScreenX + (Metrics.Space8 * Scale), baseline, Theme.DescriptionForeground);
+		ReadOnlySpan<char> message = _provider.GetEmptyMessage();
+		float available = _list.Wide - (Metrics.Space8 * 2f * Scale);
+
+		if (font.Measure(message) > available) {
+			int length = message.Length;
+
+			while (length > 0 && font.Measure(message[..length]) + font.Measure("…") > available) length--;
+
+			message = $"{message[..length].TrimEnd()}…";
+		}
+
+		painter.DrawText(font, message, _list.ScreenX + (Metrics.Space8 * Scale), baseline, Theme.DescriptionForeground);
 	}
 }

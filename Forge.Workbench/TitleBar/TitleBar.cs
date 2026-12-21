@@ -76,6 +76,10 @@ public sealed class TitleBar : Panel
 
 		_menu.SetText("Forge");
 		_account.SetText(SignInLabel);
+		_account.Action = () => {
+			(float x, float y) = _account.GetAbsPos();
+			AccountPressed?.Invoke(x, y + _account.Tall);
+		};
 		SyncRunCluster();
 	}
 
@@ -121,6 +125,8 @@ public sealed class TitleBar : Panel
 			_project.SetProject(ProjectName);
 		}
 	}
+
+	public Action<float, float>? AccountPressed { get; set; }
 
 	public string? AccountName {
 		get;

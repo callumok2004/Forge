@@ -410,6 +410,24 @@ public sealed class ExtensionHostSync
 		return saving is not null && await saving.ConfigureAwait(false);
 	}
 
+	private Task<JsonNode?> ShowInputBox(JsonNode? options) {
+		if (options?["password"]?.GetValue<bool>() == true) return Task.FromResult<JsonNode?>(null);
+
+		string Option(string name) => options?[name]?.GetValue<string>() ?? string.Empty;
+
+		TaskCompletionSource<JsonNode?> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		string title = Option("title");
+		string prompt = Option("prompt");
+		string message = title.Length > 0 && prompt.Length > 0 ? $"{title}: {prompt}" : title + prompt;
+
+		_post(() => {
+			_workbench.QuickInput.Show(new Commands.InputQuickPick(Option("placeHolder"), message, Option("value"), value => completion.TrySetResult(value)));
+			_refresh();
+		});
+
+		return completion.Task;
+	}
+
 	private Task<JsonNode?> OnUi(Func<JsonNode?> action) {
 		TaskCompletionSource<JsonNode?> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -444,7 +462,7 @@ public sealed class ExtensionHostSync
 		"env/openExternal" => Task.FromResult<JsonNode?>(OpenExternal(parameters?["target"]?.GetValue<string>())),
 		"terminal/processId" => Task.FromResult<JsonNode?>(null),
 		"workspace/updateConfiguration" => Task.FromResult<JsonNode?>(UpdateConfiguration(parameters)),
-		"window/showInputBox" => Task.FromResult<JsonNode?>(null),
+		"window/showInputBox" => ShowInputBox(parameters?["options"]),
 		_ => null,
 	};
 

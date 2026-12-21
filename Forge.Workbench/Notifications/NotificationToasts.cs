@@ -30,6 +30,20 @@ public sealed class NotificationToasts : Panel
 		Repaint();
 	}
 
+	public IDisposable ShowProgress(string message) {
+		NotificationToast toast = new(MessageSeverity.Info, message, [], null) { Dismissed = Remove };
+		_toasts.Add((toast, long.MaxValue));
+		AddChild(toast);
+		InvalidateLayout();
+		Repaint();
+		return new Progress(() => Remove(toast));
+	}
+
+	private sealed class Progress(Action finished) : IDisposable
+	{
+		public void Dispose() => finished();
+	}
+
 	private void Remove(NotificationToast toast) {
 		int index = _toasts.FindIndex(entry => entry.Toast == toast);
 

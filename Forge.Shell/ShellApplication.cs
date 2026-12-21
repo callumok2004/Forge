@@ -225,6 +225,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 		WorkspaceMemory memory = WorkspaceMemory.Load(rootPath);
 		GlobalMemory global = GlobalMemory.Load(UserData.GlobalStatePath);
 		global.TouchFolder(rootPath);
+		workbench.Memory = global;
 		workbench.Palette.History = global.RecentCommands;
 		workbench.PeekRatio = global.PeekRatio;
 		workbench.PeekHeightInLines = global.PeekHeightInLines;
@@ -1097,6 +1098,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 		Registry.Register(new Command(DebugCommands.CollapseCallStack, "Collapse All", "Debug", _ => workbench.Sidebar.CallStack.CollapseAll()));
 
 		GitCommands.Register(Registry, context);
+		_ = new GitHubCommands(workbench, Registry, workbench.Memory!, context.Refresh);
 		WorkbenchCommands.Register(Registry, context);
 		EditorCommands.Register(Registry, context);
 		InputCommands.Register(Registry, context);

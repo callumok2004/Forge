@@ -13,4 +13,8 @@ public interface IQuickPickProvider
 	void Accept(int index);
 
 	void Cancel() { }
+
+	bool AcceptsText() => false;
+
+	string GetInitialText() => string.Empty;
 }

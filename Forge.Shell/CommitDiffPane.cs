@@ -68,6 +68,8 @@ public sealed class CommitDiffPane : EditorPane
 	private readonly IReadOnlyList<GitCommitChange> _changes;
 	private readonly Action<string> _openFile;
 	private readonly Action _changed;
+	private readonly Func<string, string, string?> _read;
+	private readonly Func<string?> _patch;
 
 	private readonly TextEntry _search;
 	private readonly List<Node> _tree = [];
@@ -97,7 +99,7 @@ public sealed class CommitDiffPane : EditorPane
 	private bool _diffSashDragging;
 	private SearchMatch? _pendingReveal;
 
-	public CommitDiffPane(string root, string title, string from, string to, IReadOnlyList<GitCommitChange> changes, Action<string> openFile, Action changed) {
+	public CommitDiffPane(string root, string title, string from, string to, IReadOnlyList<GitCommitChange> changes, Action<string> openFile, Action changed, Func<string, string, string?>? read = null, Func<string?>? patch = null) {
 		_root = root;
 		_title = title;
 		_from = from;
@@ -105,6 +107,8 @@ public sealed class CommitDiffPane : EditorPane
 		_changes = changes;
 		_openFile = openFile;
 		_changed = changed;
+		_read = read ?? ((revision, path) => GitHistoryReader.Show(root, revision, path));
+		_patch = patch ?? (() => GitProcess.Run(root, "diff", "-U0", "--no-color", "-M", from, to, "--"));
 		Name = "CommitDiff";
 		ContextKey = ActiveContext;
 		KeyboardInputEnabled = true;
@@ -113,6 +117,9 @@ public sealed class CommitDiffPane : EditorPane
 		AddChild(_search);
 
 		BuildTree(null);
+
+		for (Node? node = _tree.FirstOrDefault(); node is { Kind: RowKind.Folder }; node = node.Children.FirstOrDefault()) node.Collapsed = false;
+
 		Flatten();
 
 		if (FirstFileRow() is var first and >= 0) {
@@ -311,8 +318,8 @@ public sealed class CommitDiffPane : EditorPane
 		GitCommitChange change = _changes[index];
 		string relative = Relative(change.Path);
 		string originalRelative = change.OriginalPath is { } previous ? Relative(previous) : relative;
-		string original = change.Status == GitFileStatus.Added ? string.Empty : GitHistoryReader.Show(_root, _from, originalRelative) ?? string.Empty;
-		string modified = change.Status == GitFileStatus.Deleted ? string.Empty : GitHistoryReader.Show(_root, _to, relative) ?? string.Empty;
+		string original = change.Status == GitFileStatus.Added ? string.Empty : _read(_from, originalRelative) ?? string.Empty;
+		string modified = change.Status == GitFileStatus.Deleted ? string.Empty : _read(_to, relative) ?? string.Empty;
 		return (original, modified);
 	}
 
@@ -476,7 +483,7 @@ public sealed class CommitDiffPane : EditorPane
 	private Dictionary<int, List<SearchMatch>> Search(string query, out bool capped) {
 		capped = false;
 		Dictionary<int, List<SearchMatch>> found = [];
-		string? patch = GitProcess.Run(_root, "diff", "-U0", "--no-color", "-M", _from, _to, "--");
+		string? patch = _patch();
 
 		if (patch is null) return found;
 
@@ -488,12 +495,19 @@ public sealed class CommitDiffPane : EditorPane
 		int originalLine = 0;
 		int modifiedLine = 0;
 		int total = 0;
+		bool hunk = false;
 
 		foreach (string raw in patch.Split('\n')) {
 			string line = raw.TrimEnd('\r');
 
-			if (line.StartsWith("+++ ", StringComparison.Ordinal)) {
-				string target = line[4..];
+			if (line.StartsWith("diff --git ", StringComparison.Ordinal)) {
+				hunk = false;
+				file = -1;
+				continue;
+			}
+
+			if (!hunk && line.StartsWith("+++ ", StringComparison.Ordinal)) {
+				string target = GitHubDiff.Unquote(line[4..].TrimEnd('\t'));
 
 				if (target.StartsWith("b/", StringComparison.Ordinal)) target = target[2..];
 
@@ -502,8 +516,8 @@ public sealed class CommitDiffPane : EditorPane
 				continue;
 			}
 
-			if (line.StartsWith("--- ", StringComparison.Ordinal)) {
-				string target = line[4..];
+			if (!hunk && line.StartsWith("--- ", StringComparison.Ordinal)) {
+				string target = GitHubDiff.Unquote(line[4..].TrimEnd('\t'));
 
 				if (target.StartsWith("a/", StringComparison.Ordinal)) target = target[2..];
 
@@ -520,12 +534,19 @@ public sealed class CommitDiffPane : EditorPane
 
 			if (line.StartsWith("@@", StringComparison.Ordinal)) {
 				ParseHunk(line, out originalLine, out modifiedLine);
+				hunk = true;
 				continue;
 			}
 
 			if (file < 0 || line.Length == 0) continue;
 
 			bool original = line[0] == '-';
+
+			if (line[0] == ' ') {
+				originalLine++;
+				modifiedLine++;
+				continue;
+			}
 
 			if (line[0] is not ('+' or '-')) continue;
 

@@ -43,6 +43,8 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 
 	public TitleBar TitleBar { get; } = new();
 
+	public Forge.Core.GlobalMemory? Memory { get; set; }
+
 	public ActivityBar ActivityBar { get; } = new();
 
 	public Sidebar Sidebar { get; } = new();
