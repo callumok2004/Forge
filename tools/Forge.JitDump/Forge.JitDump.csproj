@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<Platforms>AnyCPU</Platforms>
+		<Platform>AnyCPU</Platform>
+		<PlatformTarget>AnyCPU</PlatformTarget>
+		<UseAppHost>false</UseAppHost>
+		<DebugType>none</DebugType>
+	</PropertyGroup>
+</Project>

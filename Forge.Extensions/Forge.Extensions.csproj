@@ -33,6 +33,23 @@
 	</ItemGroup>
 
 	<PropertyGroup>
+		<JitDumpRoot>$(MSBuildThisFileDirectory)..\tools\Forge.JitDump\</JitDumpRoot>
+		<JitDumpBin>$(JitDumpRoot)bin\out\</JitDumpBin>
+	</PropertyGroup>
+
+	<Target Name="BuildJitDump" BeforeTargets="BeforeBuild" Inputs="$(JitDumpRoot)Program.cs;$(JitDumpRoot)Forge.JitDump.csproj" Outputs="$(JitDumpBin)Forge.JitDump.dll">
+		<Exec Command="dotnet build &quot;$(JitDumpRoot)Forge.JitDump.csproj&quot; -c Release -v:q -nologo -o &quot;$(JitDumpBin.TrimEnd('\'))&quot;" />
+		<Touch Files="$(JitDumpBin)Forge.JitDump.dll" />
+	</Target>
+
+	<Target Name="CopyJitDump" AfterTargets="BuildJitDump" BeforeTargets="AssignTargetPaths">
+		<ItemGroup>
+			<JitDumpFile Include="$(JitDumpBin)Forge.JitDump.dll" />
+			<None Include="@(JitDumpFile)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Link="JitDump\%(JitDumpFile.Filename)%(JitDumpFile.Extension)" Visible="false" />
+		</ItemGroup>
+	</Target>
+
+	<PropertyGroup>
 		<DncDbgRoot>$(MSBuildThisFileDirectory)..\native\dncdbg\</DncDbgRoot>
 		<DncDbgBin>$(DncDbgRoot)bin\</DncDbgBin>
 	</PropertyGroup>

@@ -1,6 +1,8 @@
 using Forge.Common.Commands;
 using Forge.Common.Extensions;
+using Forge.Common.UI;
 using Forge.Core;
+using Forge.Extensions.Dotnet.Asm;
 using Forge.Extensions.Dotnet.Build;
 using Forge.Extensions.Dotnet.Debugger;
 using Forge.Extensions.Dotnet.Language;
@@ -18,6 +20,7 @@ public sealed class DotnetExtension : ForgeExtension
 	private readonly RoslynLanguageClient _server = new();
 	private readonly ProjectContextStatus _contexts;
 	private readonly ServerLifecycle _lifecycle;
+	private readonly JitAsmFeature _asm;
 	private readonly WorkspaceCommands _workspaceCommands;
 	private readonly BuildTasks _build;
 	private readonly SolutionGrouping _grouping;
@@ -33,6 +36,7 @@ public sealed class DotnetExtension : ForgeExtension
 		_workspaceCommands = new WorkspaceCommands(_server, diagnostics, _output);
 		_lifecycle = new ServerLifecycle(_server, _workspace, diagnostics, _contexts, _workspaceCommands, new CodeActionRunner(_server, _output), _output, _settings);
 		_grouping = new SolutionGrouping(_workspace, _output);
+		_asm = new JitAsmFeature(new JitDisassembler(_settings));
 		ProblemMatchers.Register(MsCompileMatcherRun.Name, host => new MsCompileMatcherRun(diagnostics, host));
 		_build = new BuildTasks(_workspace, _output, diagnostics) { Started = () => _server.Workspace.RefreshSourceGenerators(force: false), Finished = () => _server.Workspace.RefreshSourceGenerators(force: false) };
 	}
@@ -62,10 +66,13 @@ public sealed class DotnetExtension : ForgeExtension
 		commands.Register(new Command("dotnet.explorer.refresh", "Refresh", ".NET", Refresh));
 		commands.Register(new Command("dotnet.openSolution", "Open Solution...", ".NET", OpenSolution));
 
+		_asm.Register(commands);
 		_contexts.Register(commands);
 		_workspaceCommands.Register(commands);
 		_lifecycle.Register(commands);
 	}
+
+	public override void RegisterViews(IWorkbenchViews views) => _asm.Attach(views);
 
 	public override bool ActivatesIn(string? workspacePath) => workspacePath is not null && Directory.Exists(workspacePath) && ProjectDiscovery.ContainsProject(workspacePath, depth: 3);
 
@@ -84,6 +91,7 @@ public sealed class DotnetExtension : ForgeExtension
 			host.ObserveDocuments((kind, path, _) => {
 				if (kind == DocumentEvent.Saved && SolutionGrouping.IsSolutionFile(path)) Reload(host);
 			});
+			_asm.Observe(host);
 			_contexts.Update(host);
 			_lifecycle.Start(host);
 			host.Refresh();

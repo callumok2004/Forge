@@ -80,6 +80,7 @@ public enum Codicon : ushort
 	Globe = 0xEB01,
 	Remove = 0xEB3B,
 	Refresh = 0xEB37,
+	FileBinary = 0xEAE8,
 	Files = 0xEAF0,
 	FolderOpened = 0xEAF7,
 	Gear = 0xEAF8,

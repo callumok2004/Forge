@@ -116,6 +116,15 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 		SyncBreadcrumbs();
 	}
 
+	public void OpenPaneBeside(EditorPane pane) {
+		EditorGroup source = Group;
+
+		if (!Groups.Any(group => group.Panes.Exists(candidate => candidate?.Id == pane.Id))) ActivateGroup(Groups.FirstOrDefault(group => !ReferenceEquals(group, source)) ?? AddGroup(source, SplitDirection.Right));
+
+		OpenPane(pane);
+		FocusGroup(source);
+	}
+
 	public void ClosePane(string id) {
 		foreach (EditorGroup group in Groups) {
 			int index = group.Panes.FindIndex(pane => pane?.Id == id);

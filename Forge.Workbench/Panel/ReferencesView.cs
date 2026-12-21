@@ -1,7 +1,6 @@
 using Forge.Common.Commands;
 using Forge.Common.Render;
 using Forge.Common.UI;
-using Forge.Syntax;
 using Forge.Syntax.TextMate;
 using Forge.Theming;
 using Forge.UI.Controls;
@@ -177,11 +176,7 @@ public sealed class ReferencesView : Panel
 
 	private (int Start, int Length, Color Color)[] ColorsOf(int index, in HostLocation location, int end) {
 		if (_colors.TryGetValue(index, out (int Start, int Length, Color Color)[]? known)) return known;
-		if (Grammars.For(Languages.GrammarForPath(location.Path)) is not { } grammar) return _colors[index] = [];
-
-		List<ScopedToken> tokens = [];
-		new GrammarTokenizer(grammar).Tokenize(location.Preview[..end], GrammarState.Root, tokens);
-		return _colors[index] = [.. tokens.Where(static token => token.Scopes.Count > 0).Select(static token => (token.Start, token.Length, Grammars.ColorFor(token.Scopes)))];
+		return _colors[index] = Grammars.ColorLine(location.Path, location.Preview[..end]);
 	}
 
 	private void PaintStackLine(IPainter painter, ITextFont font, int index, float left, float top, float width, float height, float baseline) {

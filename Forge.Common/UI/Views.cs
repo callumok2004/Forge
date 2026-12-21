@@ -57,7 +57,7 @@ public interface IWorkbenchViews
 
 	bool IsContainerVisible(string containerId);
 
-	T OpenEditor<T>(string id, Func<T> create, bool preserveFocus = false) where T : EditorPane;
+	T OpenEditor<T>(string id, Func<T> create, bool preserveFocus = false, bool beside = false) where T : EditorPane;
 
 	T? FindEditor<T>(string id) where T : EditorPane;
 

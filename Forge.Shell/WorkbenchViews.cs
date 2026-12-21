@@ -315,7 +315,7 @@ public sealed class WorkbenchViews : IWorkbenchViews, IViewDragTarget
 
 	#region Editors
 
-	public T OpenEditor<T>(string id, Func<T> create, bool preserveFocus = false) where T : EditorPane {
+	public T OpenEditor<T>(string id, Func<T> create, bool preserveFocus = false, bool beside = false) where T : EditorPane {
 		T pane;
 
 		lock (_gate) {
@@ -328,7 +328,8 @@ public sealed class WorkbenchViews : IWorkbenchViews, IViewDragTarget
 		}
 
 		_post(() => {
-			_workbench.OpenPane(pane);
+			if (beside) _workbench.OpenPaneBeside(pane);
+			else _workbench.OpenPane(pane);
 
 			if (!preserveFocus) pane.RequestFocus();
 

@@ -42,6 +42,14 @@ public static class Grammars
 		}
 	}
 
+	public static (int Start, int Length, Color Color)[] ColorLine(string path, string text) {
+		if (For(Languages.GrammarForPath(path)) is not { } grammar) return [];
+
+		List<ScopedToken> tokens = [];
+		new GrammarTokenizer(grammar).Tokenize(text, GrammarState.Root, tokens);
+		return [.. tokens.Where(static token => token.Scopes.Count > 0).Select(static token => (token.Start, token.Length, ColorFor(token.Scopes)))];
+	}
+
 	public static Color ColorFor(IReadOnlyList<string> scopes) =>
 		Theme?.ColorFor(scopes) ?? Theming.Theme.EditorForeground;
 }

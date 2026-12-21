@@ -22,6 +22,8 @@ public abstract class ForgeExtension : IForgeExtension
 
 	public ActivationEvent GetActivation() => Activation;
 
+	public virtual void RegisterViews(Forge.Common.UI.IWorkbenchViews views) { }
+
 	public virtual bool ActivatesIn(string? workspacePath) => true;
 
 	public virtual bool ActivatesFor(string filePath) => false;
