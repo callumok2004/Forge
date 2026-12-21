@@ -53,28 +53,55 @@ public sealed class SolutionWorkspace
 		Projects = [.. projects];
 	}
 
-	private static void Walk(string directory, List<string> solutions, List<string> projects) {
-		if (solutions.Count >= MaxSolutionCandidates && projects.Count >= MaxAutoLoad) return;
+	private static readonly EnumerationOptions WalkOptions = new() { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
 
+	private static void Walk(string root, List<string> solutions, List<string> projects) {
+		List<string> level = [root];
+		List<string> next = [];
+
+		while (level.Count > 0 && solutions.Count == 0) {
+			foreach (string directory in level) Scan(directory, solutions, projects, next);
+
+			(level, next) = (next, level);
+			next.Clear();
+		}
+	}
+
+	private static void Scan(string directory, List<string> solutions, List<string> projects, List<string> children) {
 		try {
-			foreach (string file in Directory.EnumerateFiles(directory)) {
-				string extension = Path.GetExtension(file);
+			foreach (FileSystemInfo entry in new DirectoryInfo(directory).EnumerateFileSystemInfos("*", WalkOptions)) {
+				if ((entry.Attributes & FileAttributes.Directory) != 0) {
+					if (!IsExcluded(entry.Name)) children.Add(entry.FullName);
 
-				if (Array.IndexOf(SolutionExtensions, extension.ToLowerInvariant()) >= 0) {
-					if (solutions.Count < MaxSolutionCandidates) solutions.Add(file);
+					continue;
 				}
-				else if (Array.IndexOf(ProjectExtensions, extension.ToLowerInvariant()) >= 0 &&
-					projects.Count < MaxAutoLoad) projects.Add(file);
-			}
 
-			foreach (string child in Directory.EnumerateDirectories(directory)) {
-				string name = Path.GetFileName(child);
-
-				if (Array.IndexOf(Excluded, name) < 0) Walk(child, solutions, projects);
+				if (Matches(entry.Name, SolutionExtensions)) {
+					if (solutions.Count < MaxSolutionCandidates) solutions.Add(entry.FullName);
+				}
+				else if (projects.Count < MaxAutoLoad && Matches(entry.Name, ProjectExtensions)) projects.Add(entry.FullName);
 			}
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
 		}
+	}
+
+	private static bool IsExcluded(ReadOnlySpan<char> name) {
+		foreach (string excluded in Excluded) {
+			if (name.Equals(excluded, StringComparison.OrdinalIgnoreCase)) return true;
+		}
+
+		return false;
+	}
+
+	private static bool Matches(ReadOnlySpan<char> name, ReadOnlySpan<string> extensions) {
+		ReadOnlySpan<char> extension = Path.GetExtension(name);
+
+		foreach (string candidate in extensions) {
+			if (extension.Equals(candidate, StringComparison.OrdinalIgnoreCase)) return true;
+		}
+
+		return false;
 	}
 
 	private static int Rank(string left, string right) {

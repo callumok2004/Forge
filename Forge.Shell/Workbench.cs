@@ -220,11 +220,13 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 
 	private Action<DocumentEvent, string, string?>[] _documentObservers = [];
 
-	private readonly Lock _observerSync = new();
+	public void ObserveDocuments(Action<DocumentEvent, string, string?> observer) => Post(() => {
+		foreach (Document document in _documents) {
+			if (document.Path is { } path && _publishedVersions.ContainsKey(path)) observer(DocumentEvent.Opened, path, document.Buffer.GetText());
+		}
 
-	public void ObserveDocuments(Action<DocumentEvent, string, string?> observer) {
-		lock (_observerSync) _documentObservers = [.. _documentObservers, observer];
-	}
+		_documentObservers = [.. _documentObservers, observer];
+	});
 
 	private readonly Dictionary<string, int> _publishedVersions = [with(StringComparer.OrdinalIgnoreCase)];
 
