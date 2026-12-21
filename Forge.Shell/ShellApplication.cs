@@ -463,6 +463,13 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			window.Invalidate();
 		}));
 
+		BreakpointTracker breakpoints = new(debugger.Breakpoints);
+		workbench.DocumentAdded += breakpoints.Track;
+		workbench.DocumentRemoved += breakpoints.Untrack;
+		workbench.DocumentSaved += document => {
+			if (document.Path is { } saved) debugger.Breakpoints.CommitMoves(saved);
+		};
+
 		workbench.DocumentAdded += document => document.Buffer.Changed += (_, _) => {
 			if (Workbench.AutoSaveMode == "afterDelay") autoSaveTimer.Change(Math.Max(0, Settings.Current.GetInt32("files.autoSaveDelay") ?? 1000), Timeout.Infinite);
 		};

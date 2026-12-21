@@ -12,11 +12,15 @@ public sealed class BreakpointStore
 	private readonly List<ExceptionBreakpoint> _exceptions = [];
 	private readonly Lock _sync = new();
 
+	private readonly HashSet<string> _moved = new(StringComparer.OrdinalIgnoreCase);
+
 	private string? _path;
 
 	public bool Activated { get; private set; } = true;
 
 	public event Action? Changed;
+
+	public event Action? Moved;
 
 	public IReadOnlyList<SourceBreakpoint> Source {
 		get { lock (_sync) return [.. _source]; }
@@ -133,6 +137,43 @@ public sealed class BreakpointStore
 			if (index < 0) return;
 
 			_source.RemoveAt(index);
+		}
+
+		Notify();
+	}
+
+	public bool Move(string path, Func<int, int> map) {
+		path = Forge.Core.PathKey.Normalize(path);
+		bool moved = false;
+
+		lock (_sync) {
+			for (int i = 0; i < _source.Count; i++) {
+				SourceBreakpoint breakpoint = _source[i];
+
+				if (!Same(breakpoint.Path, path)) continue;
+
+				int line = map(breakpoint.EffectiveLine);
+
+				if (line == breakpoint.EffectiveLine) continue;
+
+				_source[i] = breakpoint with { Line = line, VerifiedLine = breakpoint.VerifiedLine is null ? null : line };
+				moved = true;
+			}
+
+			if (!moved) return false;
+
+			HashSet<int> lines = [];
+			_source.RemoveAll(breakpoint => Same(breakpoint.Path, path) && !lines.Add(breakpoint.EffectiveLine));
+			_moved.Add(path);
+		}
+
+		Moved?.Invoke();
+		return true;
+	}
+
+	public void CommitMoves(string path) {
+		lock (_sync) {
+			if (!_moved.Remove(Forge.Core.PathKey.Normalize(path))) return;
 		}
 
 		Notify();

@@ -37,11 +37,15 @@ public sealed class DebugService : IDebug, IDisposable
 	private Action? _modelChanged;
 	private Action<DebugOutput>? _output;
 
-	public DebugService() => _breakpoints.Changed += () => {
-		if (!_ignoreBreakpointChanges) _ = SendBreakpointsAsync();
+	public DebugService() {
+		_breakpoints.Changed += () => {
+			if (!_ignoreBreakpointChanges) _ = SendBreakpointsAsync();
 
-		_modelChanged?.Invoke();
-	};
+			_modelChanged?.Invoke();
+		};
+
+		_breakpoints.Moved += () => _modelChanged?.Invoke();
+	}
 
 	public string WorkspaceFolder { get; private set; } = string.Empty;
 
@@ -446,6 +450,8 @@ public sealed class DebugService : IDebug, IDisposable
 	public void StepBack() => WithThread((session, thread) => session.StepBackAsync(thread));
 
 	public void ReverseContinue() => WithThread((session, thread) => session.ReverseContinueAsync(thread));
+
+	public BreakpointStore Breakpoints => _breakpoints;
 
 	public IReadOnlyList<SourceBreakpoint> GetBreakpoints() => _breakpoints.Source;
 
