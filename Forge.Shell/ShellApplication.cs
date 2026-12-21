@@ -978,7 +978,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			menu.Add(new MenuItem("Reveal in File Explorer", "revealFileInOS", path is null ? null : () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true })));
 			menu.Add(new MenuItem("Reveal in Explorer View", null, path is null ? null : () => {
 				workbench.Views?.ShowContainer(Sidebar.ExplorerId);
-				workbench.Sidebar.SelectedPath = path;
+				workbench.Sidebar.Explorer.Reveal(path);
 			}));
 			menu.Open(x, y);
 			Refresh();

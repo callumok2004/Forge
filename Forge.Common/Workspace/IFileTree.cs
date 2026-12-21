@@ -14,5 +14,6 @@ public interface IFileTree
 	void CaptureExpanded(List<string> destination);
 	void RestoreExpanded(IReadOnlyList<string> paths);
 	void CollapseAll();
+	FileNode? Reveal(string path);
 	void SetGroups(IReadOnlyList<ExplorerGroup>? groups);
 }

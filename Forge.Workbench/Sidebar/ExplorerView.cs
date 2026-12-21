@@ -141,38 +141,35 @@ public sealed partial class ExplorerView : Panel
 		FilePinned?.Invoke(_visible[row].FullPath);
 	}
 
-	public string? SelectedPath {
-		get;
-		set {
-			if (field == value) return;
+	private string? _active;
+	private bool _inactive;
 
-			field = value;
-			_selectedNode = null;
-			ExpandTo(value);
-			SyncSelection();
+	public string? SelectedPath {
+		get => _active;
+		set {
+			if (value is null) {
+				_inactive = true;
+				return;
+			}
+
+			bool resumed = _inactive;
+			_inactive = false;
+
+			if (string.Equals(_active, value, StringComparison.OrdinalIgnoreCase) && (!resumed || IsSelected(value))) return;
+
+			_active = value;
+			Reveal(value);
 		}
 	}
 
-	private readonly List<string> _ancestors = [];
+	private bool IsSelected(string path) => _list.Selected >= 0 && _list.Selected < _visible.Count && _visible[_list.Selected].FullPath.Equals(path, StringComparison.OrdinalIgnoreCase);
 
-	private void ExpandTo(string? path) {
-		if (path is null || _tree is not { } tree) return;
-
-		string root = tree.GetRootPath();
-
-		if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return;
-
-		_ancestors.Clear();
-
-		for (string? directory = Path.GetDirectoryName(path); directory is not null && directory.Length > root.Length; directory = Path.GetDirectoryName(directory)) _ancestors.Add(directory);
-
-		if (_ancestors.Count == 0) return;
-
-		_ancestors.Reverse();
-		tree.RestoreExpanded(_ancestors);
-		_tree.Flatten(_visible);
+	public void Reveal(string path) {
+		_selectedNode = _tree?.Reveal(Path.GetFullPath(path));
+		_tree?.Flatten(_visible);
 		InsertPlaceholder();
 		_list.SetCount(_visible.Count);
+		SyncSelection();
 	}
 
 	private IReadOnlyList<ExplorerGroup>? _groups;
@@ -257,9 +254,9 @@ public sealed partial class ExplorerView : Panel
 			return;
 		}
 
-		_selectedNode = null;
-		SelectedPath = node.FullPath;
 		_selectedNode = node;
+		_active = node.FullPath;
+		_inactive = false;
 		FileOpened?.Invoke(node.FullPath);
 	}
 

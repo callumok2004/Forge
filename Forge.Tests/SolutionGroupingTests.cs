@@ -10,6 +10,33 @@ public class SolutionGroupingTests
 	private const string Base = @"C:\work";
 
 	[Fact]
+	public void RevealExpandsOnlyTheDeepestGroupedCopy() {
+		string root = Directory.CreateTempSubdirectory("forge-reveal").FullName;
+
+		try {
+			string outer = Path.Combine(root, "Outer");
+			string inner = Path.Combine(outer, "Inner");
+			string file = Path.Combine(inner, "A.cs");
+			Directory.CreateDirectory(inner);
+			File.WriteAllText(file, string.Empty);
+
+			FileTree tree = new(root);
+			tree.SetGroups([new ExplorerGroup("One", [], [outer]), new ExplorerGroup("Two", [new ExplorerGroup("Nested", [], [inner])], [])]);
+			FileNode? revealed = tree.Reveal(file);
+			List<FileNode> visible = [];
+			tree.Flatten(visible);
+
+			Assert.NotNull(revealed);
+			Assert.Equal(["One", "Two", "Nested", "Inner", "A.cs"], visible.Select(node => node.Name));
+			Assert.Same(revealed, visible[^1]);
+			Assert.Null(tree.Reveal(root + "-other"));
+		}
+		finally {
+			Directory.Delete(root, true);
+		}
+	}
+
+	[Fact]
 	public void SlnxNestsFoldersByPath() {
 		List<SolutionNode> roots = SolutionParser.ParseSlnx("""
 			<Solution>

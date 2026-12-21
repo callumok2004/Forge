@@ -92,6 +92,53 @@ public sealed class FileTree : IFileTree
 		}
 	}
 
+	public FileNode? Reveal(string path) {
+		if (!IsEqualOrParent(path, _rootPath)) return null;
+
+		List<FileNode> chain = [];
+		FileNode? best = null;
+
+		if (_groupNodes is not null) FindGrouped(_groupNodes, path, chain, ref best);
+
+		foreach (FileNode group in chain) group.IsExpanded = true;
+
+		FileNode? node = best ?? _root;
+
+		while (node is not null && !node.FullPath.Equals(path, StringComparison.OrdinalIgnoreCase)) {
+			if (!node.IsDirectory) return null;
+
+			node.IsExpanded = true;
+			Load(node);
+			node = node.Children?.Find(child => IsEqualOrParent(path, child.FullPath));
+		}
+
+		return ReferenceEquals(node, _root) ? null : node;
+	}
+
+	private static void FindGrouped(List<FileNode> nodes, string path, List<FileNode> chain, ref FileNode? best) {
+		foreach (FileNode node in nodes) {
+			if (!node.IsGroup) {
+				if ((best is null || node.FullPath.Length > best.FullPath.Length) && IsEqualOrParent(path, node.FullPath)) best = node;
+
+				continue;
+			}
+
+			FileNode? previous = best;
+
+			if (node.Children is not null) FindGrouped(node.Children, path, chain, ref best);
+
+			if (ReferenceEquals(previous, best)) continue;
+
+			chain.RemoveAll(group => !group.FullPath.StartsWith(node.FullPath + ".", StringComparison.Ordinal));
+			chain.Add(node);
+		}
+	}
+
+	private static bool IsEqualOrParent(ReadOnlySpan<char> path, ReadOnlySpan<char> parent) {
+		parent = Path.TrimEndingDirectorySeparator(parent);
+		return path.StartsWith(parent, StringComparison.OrdinalIgnoreCase) && (path.Length == parent.Length || path[parent.Length] == Path.DirectorySeparatorChar);
+	}
+
 	public void Flatten(List<FileNode> destination) {
 		destination.Clear();
 
