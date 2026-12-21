@@ -14,6 +14,7 @@ public sealed class ListPanel : Panel
 	private int _hover = -1;
 	private int _first;
 	private int _pressed = -1;
+	private int _wheel;
 
 	public float RowHeight { get; init; } = 22f;
 
@@ -256,7 +257,10 @@ public sealed class ListPanel : Panel
 
 	public override bool OnMouseWheeled(int delta, float x, float y) {
 		int previous = _first;
-		_first = Math.Clamp(_first - (delta / 120 * 3), 0, MaxFirst);
+		_wheel += delta * 3;
+		int rows = _wheel / 120;
+		_wheel -= rows * 120;
+		_first = Math.Clamp(_first - rows, 0, MaxFirst);
 
 		if (_first != previous) Repaint();
 
