@@ -161,6 +161,15 @@ public sealed class AuxiliaryBar : Panel, IViewPart
 
 	public void SetHtml(string viewId, string html) => _html[viewId] = html;
 
+	public void Reset() {
+		foreach (string viewId in _html.Keys) Webviews.Forget(viewId);
+
+		_html.Clear();
+		_requested.Clear();
+		ShownViewId = null;
+		Webviews.HideAll();
+	}
+
 	public bool ClaimResolve(string viewId) => _requested.Add(viewId);
 
 	public WebviewViewEntry? Find(string viewId) {

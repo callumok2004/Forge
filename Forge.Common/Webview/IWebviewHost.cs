@@ -22,6 +22,8 @@ public interface IWebviewHost
 
 	void HideAll();
 
+	void Forget(string id) { }
+
 	void ReleaseFocus();
 
 	void SetZoom(float factor);

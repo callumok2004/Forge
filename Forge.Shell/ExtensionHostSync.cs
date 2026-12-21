@@ -46,6 +46,18 @@ public sealed class ExtensionHostSync
 		bridge.WorkbenchNotification = (method, parameters) => _post(() => OnNotification(method, parameters));
 	}
 
+	private readonly HashSet<string> _statusItems = new(StringComparer.Ordinal);
+
+	public void Reset() {
+		foreach ((Document document, Action<TextBuffer, TextChange> handler) in _tracked) document.Buffer.Changed -= handler;
+
+		_tracked.Clear();
+
+		foreach (string id in _statusItems) _workbench.StatusBar.RemoveItem(id);
+
+		_statusItems.Clear();
+	}
+
 	public void Start() {
 		foreach (Document document in _workbench.AllDocuments) Track(document);
 
@@ -647,6 +659,7 @@ public sealed class ExtensionHostSync
 
 			case "status/set":
 				if (parameters?["id"]?.GetValue<string>() is { } statusId) {
+					_statusItems.Add(statusId);
 					_workbench.StatusBar.SetItem(new StatusBar.Item(statusId, default, parameters["text"]?.GetValue<string>() ?? string.Empty, parameters["command"]?.GetValue<string>(), parameters["alignment"]?.GetValue<int>() == 2, parameters["priority"]?.GetValue<int?>() ?? 0));
 				}
 

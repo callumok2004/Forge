@@ -137,6 +137,9 @@ public static class WorkbenchCommands
 		Add("workbench.action.showCommands", "Show All Commands", "View", () => workbench.QuickInput.Show(workbench.Palette), "Ctrl+Shift+P");
 		Add("workbench.action.quickOpen", "Go to File...", "Go", () => workbench.QuickInput.Show(workbench.QuickOpen), "Ctrl+P");
 		GoToLineProvider goToLine = new(workbench);
+		workbench.QuickInput.Register("", workbench.QuickOpen);
+		workbench.QuickInput.Register(">", workbench.Palette);
+		workbench.QuickInput.Register(":", goToLine);
 		Add("workbench.action.gotoLine", "Go to Line/Column...", "Go", () => workbench.QuickInput.Show(goToLine), "Ctrl+G");
 		Add("workbench.action.navigateBack", "Go Back", "Go", workbench.History.GoBack, "Alt+Left", () => workbench.History.CanGoBack);
 		Add("workbench.action.navigateForward", "Go Forward", "Go", workbench.History.GoForward, "Alt+Right", () => workbench.History.CanGoForward);
@@ -192,6 +195,7 @@ public static class WorkbenchCommands
 			context.Settings.SetMinimapEnabled(workbench.ShowMinimap);
 		});
 
+		Add("workbench.action.restartExtensionHost", "Restart Extension Host", "Developer", () => workbench.RestartExtensionHost?.Invoke());
 		Add("workbench.action.openProcessExplorer", "Open Process Explorer", "Developer", () => workbench.ProcessExplorer?.Toggle());
 
 		Add("forge.toggleFrameStats", "Toggle Frame Statistics", "Developer", () => workbench.ShowFrameStats = !workbench.ShowFrameStats, "Ctrl+Shift+F12");

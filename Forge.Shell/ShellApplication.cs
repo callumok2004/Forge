@@ -1489,7 +1489,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 
 		bridge.WebviewMessage = (viewId, json) => post(() => workbench.Webviews.PostMessage(viewId, json));
 
-		HostState state = new() {
+		HostState State() => new() {
 			WorkspacePath = workbench.RootPath,
 			ActiveEditor = EditorStateFor(workbench),
 			Configuration = Settings.Current.Snapshot(),
@@ -1502,8 +1502,39 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 
 		bridge.Start(
 			Path.Combine(UserData.Directory, "vscode-storage"),
-			state,
+			State(),
 			VSCodeExtensions.DefaultDirectory);
+
+		bool restarting = false;
+		List<long> crashes = [];
+
+		workbench.RestartExtensionHost = () => {
+			if (restarting) return;
+
+			restarting = true;
+			sync.Reset();
+			workbench.Auxiliary.Reset();
+			_ = bridge.RestartAsync(State()).ContinueWith(_ => post(() => {
+				restarting = false;
+				sync.Start();
+				workbench.SyncEditorActions();
+				refresh();
+			}), TaskScheduler.Default);
+		};
+
+		bridge.Crashed = _ => post(() => {
+			long now = Environment.TickCount64;
+			crashes.RemoveAll(crash => now - crash > CrashWindow);
+			crashes.Add(now);
+
+			if (crashes.Count < CrashLimit) {
+				Channels.Get("Forge").Append("The extension host terminated unexpectedly. Restarting...");
+				workbench.RestartExtensionHost?.Invoke();
+			}
+			else workbench.Notifications.Show(MessageSeverity.Error, "Extension host terminated unexpectedly 3 times within the last 5 minutes.", ["Restart Extension Host"], choice => {
+				if (choice == 0) workbench.RestartExtensionHost?.Invoke();
+			});
+		});
 
 		post(() => {
 			workbench.ExtensionSync = sync;
@@ -1517,6 +1548,9 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 	}
 
 	private static readonly ExtensionPermissions Permissions = new(ExtensionPermissions.DefaultPath);
+
+	private const int CrashLimit = 3;
+	private const long CrashWindow = 5 * 60 * 1000;
 
 	private static readonly List<string> _pendingUris = [];
 	private static VSCodeBridge? _uriBridge;

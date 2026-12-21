@@ -258,7 +258,32 @@ public sealed class VSCodeBridge(ICommandRegistry commands, ICommandHost host) :
 	public void Start(string storageDirectory, HostState state, params string[] searchDirectories) {
 		_roots = searchDirectories;
 		_storageRoot = storageDirectory;
-		_discovered = VSCodeExtensions.Discover(searchDirectories);
+		_ = Task.Run(ServePipeAsync);
+		Launch(state);
+	}
+
+	public Action<int>? Crashed { get; set; }
+
+	public Task RestartAsync(HostState state) => Task.Run(() => {
+		lock (_restart) {
+			NodeExtensionHost? process = _process;
+			_process = null;
+			process?.Dispose();
+
+			lock (_timings) _timings.Clear();
+
+			_activated.Clear();
+			_views.Clear();
+			_editorTitle.Clear();
+			Launch(state);
+			ExtensionsChanged?.Invoke();
+		}
+	});
+
+	private readonly Lock _restart = new();
+
+	private void Launch(HostState state) {
+		_discovered = VSCodeExtensions.Discover(_roots);
 		List<VSCodeExtension> found = _discovered.FindAll(extension => IsEnabled(extension.Identifier));
 
 		if (found.Count == 0) return;
@@ -268,13 +293,15 @@ public sealed class VSCodeBridge(ICommandRegistry commands, ICommandHost host) :
 			return;
 		}
 
-		NodeExtensionHost process = new(storageDirectory);
+		NodeExtensionHost process = new(_storageRoot);
 		process.Log = Log;
 		process.Notification = OnNotification;
 		process.RequestHandler = OnRequest;
 		process.AsyncRequestHandler = OnDeferredRequest;
 		process.GuardPipe = @"\\.\pipe\" + _pipeName;
-		_ = Task.Run(ServePipeAsync);
+		process.Exited = code => {
+			if (ReferenceEquals(process, _process)) Crashed?.Invoke(code);
+		};
 
 		if (!process.Start(state)) {
 			process.Dispose();

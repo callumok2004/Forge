@@ -243,6 +243,10 @@ public sealed class WebviewHost(nint window, ICompositionHost composition, strin
 		CreateController(id, view);
 	}
 
+	public void Forget(string id) {
+		if (_views.TryGetValue(id, out View? view)) view.Html = string.Empty;
+	}
+
 	private float _zoom = 1f;
 
 	public void SetZoom(float factor) {

@@ -32,6 +32,8 @@ public sealed class NodeExtensionHost : IDisposable
 
 	public Action<string>? Log;
 
+	public Action<int>? Exited;
+
 	public Action<string, JsonNode?>? Notification;
 
 	public Func<string, JsonNode?, JsonNode?>? RequestHandler;
@@ -65,6 +67,10 @@ public sealed class NodeExtensionHost : IDisposable
 				connection.Notification += OnNotification;
 				connection.RequestHandler = (method, parameters) => RequestHandler?.Invoke(method, parameters);
 				connection.AsyncRequestHandler = (method, parameters) => AsyncRequestHandler?.Invoke(method, parameters);
+
+				connection.Exited += code => {
+					if (!_disposed) Exited?.Invoke(code);
+				};
 
 				_connection = connection;
 			}
