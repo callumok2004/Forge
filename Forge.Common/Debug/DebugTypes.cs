@@ -17,13 +17,21 @@ public enum BreakpointKind
 	Exception,
 }
 
+public enum ProfilePoint
+{
+	None,
+	Start,
+	Stop,
+}
+
 public sealed record SourceBreakpoint(
 	string Path,
 	int Line,
 	string? Condition = null,
 	string? HitCondition = null,
 	string? LogMessage = null,
-	bool Enabled = true)
+	bool Enabled = true,
+	ProfilePoint Profile = ProfilePoint.None)
 {
 	public bool Verified { get; init; }
 
@@ -143,4 +151,6 @@ public enum BreakpointMark
 	Disabled,
 	Conditional,
 	LogPoint,
+	ProfileStart,
+	ProfileStop,
 }

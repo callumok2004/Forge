@@ -359,6 +359,8 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 
 			if (debugger.FindBreakpoint(path, line) is { } breakpoint) {
 				if (!breakpoint.Enabled || !debugger.AreBreakpointsActivated()) return BreakpointMark.Disabled;
+				if (breakpoint.Profile == ProfilePoint.Start) return BreakpointMark.ProfileStart;
+				if (breakpoint.Profile == ProfilePoint.Stop) return BreakpointMark.ProfileStop;
 				if (breakpoint.LogMessage is { Length: > 0 }) return BreakpointMark.LogPoint;
 				if (breakpoint.Condition is { Length: > 0 }) return BreakpointMark.Conditional;
 
@@ -910,6 +912,8 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 				menu.Add(new MenuItem("Add Breakpoint", null, () => debugger.ToggleBreakpoint(path, line)));
 				menu.Add(new MenuItem("Add Conditional Breakpoint...", null, () => Edit(BreakpointEditMode.Expression)));
 				menu.Add(new MenuItem("Add Logpoint...", null, () => Edit(BreakpointEditMode.LogMessage)));
+				menu.Add(new MenuItem("Add Profiler Start Point", null, () => debugger.AddBreakpoint(new SourceBreakpoint(path, line, Profile: ProfilePoint.Start))));
+				menu.Add(new MenuItem("Add Profiler Stop Point", null, () => debugger.AddBreakpoint(new SourceBreakpoint(path, line, Profile: ProfilePoint.Stop))));
 			}
 
 			menu.Open(x, y);

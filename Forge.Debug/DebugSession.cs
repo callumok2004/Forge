@@ -42,6 +42,8 @@ public sealed class DebugSession : IDisposable
 
 	public string? StopReason { get; private set; }
 
+	public Func<JsonNode?, bool>? InterceptStop { get; set; }
+
 	public event Action<DebugState>? StateChanged;
 
 	public event Action<DebugOutput>? Output;
@@ -377,6 +379,8 @@ public sealed class DebugSession : IDisposable
 				break;
 
 			case "stopped": {
+				if (InterceptStop?.Invoke(body) == true) break;
+
 				StoppedThreadId = body?["threadId"]?.GetValue<int>();
 				StopReason = body?["reason"]?.GetValue<string>();
 				SetState(DebugState.Stopped);

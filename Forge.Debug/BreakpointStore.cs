@@ -293,7 +293,8 @@ public sealed class BreakpointStore
 							entry["condition"]?.GetValue<string>(),
 							entry["hitCondition"]?.GetValue<string>(),
 							entry["logMessage"]?.GetValue<string>(),
-							entry["enabled"]?.GetValue<bool>() ?? true));
+							entry["enabled"]?.GetValue<bool>() ?? true,
+							Enum.TryParse(entry["profile"]?.GetValue<string>(), true, out ProfilePoint profile) ? profile : ProfilePoint.None));
 					}
 				}
 
@@ -329,6 +330,7 @@ public sealed class BreakpointStore
 					["hitCondition"] = breakpoint.HitCondition,
 					["logMessage"] = breakpoint.LogMessage,
 					["enabled"] = breakpoint.Enabled,
+					["profile"] = breakpoint.Profile == ProfilePoint.None ? null : breakpoint.Profile.ToString().ToLowerInvariant(),
 				});
 			}
 

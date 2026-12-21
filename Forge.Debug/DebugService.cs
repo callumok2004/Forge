@@ -23,6 +23,9 @@ public sealed class DebugService : IDebug, IDisposable
 	private string? _pendingLaunch;
 	private bool _ignoreBreakpointChanges;
 	private readonly Dictionary<int, (string Path, int Line)> _adapterBreakpoints = [];
+	private readonly Dictionary<int, ProfilePoint> _profilePoints = [];
+
+	public Func<string, ProfilePoint, Task>? ProfilePointHit { get; set; }
 
 	private Action? _stateChanged;
 
@@ -214,6 +217,7 @@ public sealed class DebugService : IDebug, IDisposable
 		};
 
 		session.SendBreakpoints = SendBreakpointsAsync;
+		session.InterceptStop = body => InterceptProfilePoint(session, body);
 		session.Output += value => _output?.Invoke(value with { SessionId = session.Id });
 		session.Log += line => _output?.Invoke(new DebugOutput("console", line + "\n", null, 0) { SessionId = session.Id });
 		session.ThreadsChanged += () => _modelChanged?.Invoke();
@@ -400,6 +404,33 @@ public sealed class DebugService : IDebug, IDisposable
 		if (_session is not { } session) return;
 
 		_ = session.StopAsync(disconnect, suspend);
+	}
+
+	private bool InterceptProfilePoint(DebugSession session, JsonNode? body) {
+		if (body?["reason"]?.GetValue<string>() != "breakpoint" || body["hitBreakpointIds"] is not JsonArray hits || hits.Count == 0) return false;
+
+		ProfilePoint action = ProfilePoint.None;
+
+		lock (_adapterBreakpoints) {
+			foreach (JsonNode? hit in hits) {
+				if (hit is null || !_profilePoints.TryGetValue(hit.GetValue<int>(), out ProfilePoint point)) return false;
+
+				action = point;
+			}
+		}
+
+		int thread = body["threadId"]?.GetValue<int>() ?? 0;
+
+		_ = Task.Run(async () => {
+			try {
+				if (ProfilePointHit is { } handler) await handler(session.Id, action).ConfigureAwait(false);
+			}
+			finally {
+				await session.ContinueAsync(thread).ConfigureAwait(false);
+			}
+		});
+
+		return true;
 	}
 
 	public void Continue() => WithThread((session, thread) => session.ContinueAsync(thread));
@@ -716,6 +747,7 @@ public sealed class DebugService : IDebug, IDisposable
 			sent.Add(path);
 			JsonArray payload = [];
 			List<int> lines = [];
+			List<ProfilePoint> profiles = [];
 
 			foreach (SourceBreakpoint breakpoint in _breakpoints.For(path)) {
 				if (!activated || !breakpoint.Enabled) continue;
@@ -728,11 +760,12 @@ public sealed class DebugService : IDebug, IDisposable
 				if (breakpoint.HitCondition is { Length: > 0 } hit &&
 					session.Capabilities.HitConditionalBreakpoints) entry["hitCondition"] = hit;
 
-				if (breakpoint.LogMessage is { Length: > 0 } log &&
+				if (breakpoint.Profile == ProfilePoint.None && breakpoint.LogMessage is { Length: > 0 } log &&
 					session.Capabilities.LogPoints) entry["logMessage"] = log;
 
 				payload.Add(entry);
 				lines.Add(breakpoint.Line);
+				profiles.Add(breakpoint.Profile);
 			}
 
 			JsonNode? response = await session.SetBreakpointsAsync(path, payload).ConfigureAwait(false);
@@ -743,7 +776,12 @@ public sealed class DebugService : IDebug, IDisposable
 
 			lock (_adapterBreakpoints) {
 				for (int i = 0; i < verified.Count && i < lines.Count; i++) {
-					if (verified[i]?["id"]?.GetValue<int>() is { } id) _adapterBreakpoints[id] = (path, lines[i]);
+					if (verified[i]?["id"]?.GetValue<int>() is not { } id) continue;
+
+					_adapterBreakpoints[id] = (path, lines[i]);
+
+					if (profiles[i] == ProfilePoint.None) _profilePoints.Remove(id);
+					else _profilePoints[id] = profiles[i];
 				}
 			}
 

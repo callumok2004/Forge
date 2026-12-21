@@ -101,6 +101,23 @@ public sealed class DotnetProfilerService : ISessionSink, IDisposable
 		_debug = debug;
 		debug.ProcessStarted += OnDebugProcess;
 		debug.SessionEnded += OnDebugEnded;
+		debug.ProfilePointHit = OnProfilePoint;
+	}
+
+	private Task OnProfilePoint(string debugSession, ProfilePoint point) {
+		ProfilingSession? session;
+
+		lock (_gate) session = _byDebugSession.TryGetValue(debugSession, out string? id) && _sessions.TryGetValue(id, out ProfilingSession? found) ? found : null;
+
+		if (session is null || !ReferenceEquals(session, Active)) {
+			Log($"profiler point ignored: no profiler attached to debug session {debugSession}");
+			return Task.CompletedTask;
+		}
+
+		if (point == ProfilePoint.Start) StartCpu();
+		else if (point == ProfilePoint.Stop) _ = StopCpuAsync();
+
+		return Task.CompletedTask;
 	}
 
 	public void Reconfigure(Settings settings) {

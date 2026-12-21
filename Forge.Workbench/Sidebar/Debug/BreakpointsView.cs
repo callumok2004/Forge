@@ -71,10 +71,10 @@ public sealed class BreakpointsView : DebugTreeView
 				Depth = 0,
 				Label = display,
 				Separator = null,
-				Detail = line.ToString(),
+				Detail = breakpoint.Profile == ProfilePoint.None ? line.ToString() : $"{line} · profiler {breakpoint.Profile.ToString().ToLowerInvariant()}",
 				Checked = enabled,
 				Icon = Icon(breakpoint, session),
-				IconColor = !enabled || !activated ? Theme.DebugBreakpointDisabled : breakpoint.LogMessage is { Length: > 0 } ? Theme.DebugBreakpointLogPoint : kind == "Conditional" ? Theme.DebugBreakpointConditional : Theme.DebugBreakpointForeground,
+				IconColor = !enabled || !activated ? Theme.DebugBreakpointDisabled : breakpoint.Profile == ProfilePoint.Start ? Theme.DebugIconStart : breakpoint.Profile == ProfilePoint.Stop ? Theme.DebugIconStop : breakpoint.LogMessage is { Length: > 0 } ? Theme.DebugBreakpointLogPoint : kind == "Conditional" ? Theme.DebugBreakpointConditional : Theme.DebugBreakpointForeground,
 				Dimmed = !enabled || !activated,
 				CheckToggled = () => debugger.EnableOrDisableBreakpoints(!enabled, path, line),
 				Activate = () => Open?.Invoke(path, line),
@@ -92,6 +92,8 @@ public sealed class BreakpointsView : DebugTreeView
 	private static Codicon Icon(SourceBreakpoint breakpoint, bool session) {
 		if (session && !breakpoint.Verified) return Codicon.DebugBreakpointUnverified;
 
+		if (breakpoint.Profile == ProfilePoint.Start) return Codicon.DebugStart;
+		if (breakpoint.Profile == ProfilePoint.Stop) return Codicon.DebugStop;
 		if (breakpoint.LogMessage is { Length: > 0 }) return Codicon.DebugBreakpointLog;
 
 		return breakpoint.Condition is { Length: > 0 } || breakpoint.HitCondition is { Length: > 0 } ? Codicon.DebugBreakpointConditional : Codicon.DebugBreakpoint;

@@ -8,6 +8,8 @@ public interface IDebug
 
 	event Action<string>? SessionEnded;
 
+	Func<string, ProfilePoint, Task>? ProfilePointHit { get; set; }
+
 	DebugState GetState();
 
 	bool IsActive();

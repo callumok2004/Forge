@@ -2035,6 +2035,8 @@ public sealed class TextView : ITextView
 		Codicon icon = mark switch {
 			BreakpointMark.Conditional => Codicon.DebugBreakpointConditional,
 			BreakpointMark.LogPoint => Codicon.DebugBreakpointLog,
+			BreakpointMark.ProfileStart => Codicon.DebugStart,
+			BreakpointMark.ProfileStop => Codicon.DebugStop,
 			BreakpointMark.Unverified => Codicon.DebugBreakpointUnverified,
 			_ => Codicon.DebugBreakpoint,
 		};
@@ -2042,6 +2044,8 @@ public sealed class TextView : ITextView
 		Color color = mark switch {
 			BreakpointMark.Disabled or BreakpointMark.Unverified => Theme.DebugBreakpointDisabled,
 			BreakpointMark.LogPoint => Theme.DebugBreakpointLogPoint,
+			BreakpointMark.ProfileStart => Theme.DebugIconStart,
+			BreakpointMark.ProfileStop => Theme.DebugIconStop,
 			_ => Theme.DebugBreakpointForeground,
 		};
 
