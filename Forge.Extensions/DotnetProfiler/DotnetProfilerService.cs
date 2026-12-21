@@ -115,7 +115,7 @@ public sealed class DotnetProfilerService : ISessionSink, IDisposable
 		}
 
 		if (point == ProfilePoint.Start) StartCpu();
-		else if (point == ProfilePoint.Stop) _ = StopCpuAsync();
+		else if (point == ProfilePoint.Stop) _ = Task.Run(StopCpuAsync);
 
 		return Task.CompletedTask;
 	}
