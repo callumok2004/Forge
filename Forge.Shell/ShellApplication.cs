@@ -91,7 +91,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 		using Image appIcon = new(device,
 			Path.Combine(AppContext.BaseDirectory, "Assets", "forge-icon.bgra"));
 
-		ApplySelectionHighlight(settings);
+		ApplyEditorSettings(settings);
 
 		Forge.Extensions.Host.BuiltInContributions.RegisterGrammars();
 
@@ -703,7 +703,10 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 	}
 
 
-	private static void ApplySelectionHighlight(Settings settings) {
+	private static void ApplyEditorSettings(Settings settings) {
+		TextView.AlwaysShowFoldIcons = settings.ShowFoldingControls == "always";
+		TextView.NeverShowFoldIcons = settings.ShowFoldingControls == "never";
+		TextView.HighlightFolds = settings.FoldingHighlight;
 		SelectionHighlight.Enabled = settings.SelectionHighlight;
 		SelectionHighlight.Multiline = settings.SelectionHighlightMultiline;
 		SelectionHighlight.MaxLength = settings.SelectionHighlightMaxLength;
@@ -803,6 +806,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			for (int i = 0; i < editorDamage.Count; i++) Damage(editorDamage[i]);
 		}
 
+		workbench.RequestFrame = Refresh;
 		workbench.IntelliSense = new IntelliSense(workbench, Refresh) {
 			DetailsVisibleChanged = settings.SetSuggestDetailsVisible,
 			Debug = debugger,
@@ -835,7 +839,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			}
 
 			workbench.ShowMinimap = settings.MinimapEnabled;
-			ApplySelectionHighlight(settings);
+			ApplyEditorSettings(settings);
 			workbench.Minimap.Settings = MinimapSettingsFrom(settings);
 			workbench.Panel.DefaultProfile = settings.DefaultTerminalProfile;
 			workbench.IntelliSense.Suggest.DetailsVisible = settings.SuggestDetailsVisible;

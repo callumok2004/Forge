@@ -64,6 +64,16 @@ public sealed class EditorContent : Panel
 		return (left + x, top + y);
 	}
 
+	private bool ClickFold(TextView view, float absoluteX, float absoluteY, bool middle) {
+		KeyModifiers modifiers = Ui?.GetModifiers() ?? KeyModifiers.None;
+
+		if (!view.ClickFold(absoluteX, absoluteY, _workbench.EditorLeft + _workbench.TextInset, _workbench.EditorTop, Code, middle || (modifiers & KeyModifiers.Shift) != 0, (modifiers & KeyModifiers.Alt) != 0)) return false;
+
+		Changed?.Invoke();
+		Repaint();
+		return true;
+	}
+
 	private int OffsetAt(TextView view, float x, float y) {
 		(float absX, float absY) = Absolute(x, y);
 		return view.OffsetFromPoint(Code, absX, absY, _workbench.EditorLeft + DiffOffset + _workbench.TextInset, _workbench.EditorTop);
@@ -175,6 +185,8 @@ public sealed class EditorContent : Panel
 
 		Cursor = inGlyphMargin ? CursorCode.Arrow : _linkActive || lens >= 0 ? CursorCode.Hand : CursorCode.IBeam;
 
+		HoverGutter(view, localX >= 0f && localX < view.GutterWidth(Code));
+
 		int gutterLine = inGlyphMargin ? view.Snapshot.GetLineAt(OffsetAt(view, x, y)) : -1;
 
 		if (gutterLine != view.HoverGutterLine) {
@@ -228,6 +240,14 @@ public sealed class EditorContent : Panel
 
 	private bool _linkActive;
 
+	private void HoverGutter(TextView view, bool hovered) {
+		if (view.GutterHovered == hovered) return;
+
+		view.GutterHovered = hovered;
+
+		if (view.FoldFading) SetThinking(true);
+	}
+
 
 	public override void OnCursorExited() {
 		if (!_minimapDragging) {
@@ -238,6 +258,8 @@ public sealed class EditorContent : Panel
 
 		_workbench.IntelliSense?.Navigation.Clear();
 		_workbench.IntelliSense?.PointerLeft();
+
+		if (_workbench.ActiveView is { } left) HoverGutter(left, false);
 
 		if (_workbench.ActiveView is not { HoverGutterLine: >= 0 } view) return;
 
@@ -261,6 +283,15 @@ public sealed class EditorContent : Panel
 			BreakpointMenu?.Invoke(line, menuX + x, menuY + y);
 			Pressed?.Invoke();
 			return true;
+		}
+
+		if (button == MouseButton.Middle && _workbench.ActiveDiff is null && _workbench.ActiveView is { } folding) {
+			(float foldX, float foldY) = Absolute(x, y);
+
+			if (ClickFold(folding, foldX, foldY, true)) {
+				Pressed?.Invoke();
+				return true;
+			}
 		}
 
 		if (button != MouseButton.Left || _workbench.ActiveView is not { } view) {
@@ -351,6 +382,11 @@ public sealed class EditorContent : Panel
 			return true;
 		}
 
+		if (_workbench.ActiveDiff is null && clicks == 1 && ClickFold(view, absoluteX, absoluteY, false)) {
+			Pressed?.Invoke();
+			return true;
+		}
+
 		if (x - GutterOffset < TextView.GlyphMarginWidth) {
 			BreakpointToggled?.Invoke(view.Snapshot.GetLineAt(offset) + 1);
 			Pressed?.Invoke();
@@ -417,13 +453,20 @@ public sealed class EditorContent : Panel
 		Minimap minimap = _workbench.Minimap;
 		bool minimapTicking = minimap.WantsTick;
 
+		bool fading = _workbench.ActiveView is { FoldFading: true };
+
+		if (fading) {
+			_workbench.ActiveView!.TickFoldFade(deltaSeconds);
+			Repaint(GutterOffset, 0f, _workbench.ActiveView.GutterWidth(Code), Tall);
+		}
+
 		if (minimapTicking) {
 			minimap.Tick(deltaSeconds);
 			Repaint();
 		}
 
 		if (!_selecting || Target is not { } view) {
-			if (!_linkActive && !minimapTicking) SetThinking(false);
+			if (!_linkActive && !minimapTicking && !fading) SetThinking(false);
 
 			return;
 		}

@@ -53,6 +53,20 @@ public sealed class NavigationRequests(RoslynLanguageClient client)
 		return locations;
 	}
 
+	public async Task<IReadOnlyList<(int Start, int End, string? Kind)>> FoldingRangesAsync(string path) {
+		JsonNode? result = await client.RequestAsync("textDocument/foldingRange", new JsonObject {
+			["textDocument"] = client.Contexts.Identifier(path),
+		}).ConfigureAwait(false);
+
+		List<(int Start, int End, string? Kind)> ranges = [];
+
+		foreach (JsonNode? entry in result as JsonArray ?? []) {
+			if (entry?["startLine"]?.GetValue<int>() is { } start && entry["endLine"]?.GetValue<int>() is { } end) ranges.Add((start, end, entry["kind"]?.GetValue<string>()));
+		}
+
+		return ranges;
+	}
+
 	public async Task<IReadOnlyList<ServerSymbol>> DocumentSymbolsAsync(string path) {
 		JsonNode? result = await client.RequestAsync("textDocument/documentSymbol", new JsonObject {
 			["textDocument"] = client.Contexts.Identifier(path),

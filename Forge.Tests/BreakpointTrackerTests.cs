@@ -13,7 +13,7 @@ public class BreakpointTrackerTests
 		TextBuffer buffer = new(Text);
 		TextSnapshot before = buffer.CreateSnapshot();
 		int mapped = -1;
-		buffer.Changed += (sender, change) => mapped = BreakpointTracker.MapLine(before, sender.CreateSnapshot(), change, line);
+		buffer.Changed += (sender, change) => mapped = LineTracking.Map(before, sender.CreateSnapshot(), change, line);
 		buffer.Replace(offset, removed, inserted);
 		return mapped;
 	}

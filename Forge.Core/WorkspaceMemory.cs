@@ -104,7 +104,7 @@ public sealed class WorkspaceMemory
 	private static string PathFor(string root) => Path.Combine(UserData.WorkspacesDirectory, UserData.WorkspaceKey(root) + ".json");
 }
 
-public sealed record EditorViewState(int Anchor, int Caret, float ScrollTop);
+public sealed record EditorViewState(int Anchor, int Caret, float ScrollTop, int[]? Folded = null);
 
 public sealed record ViewPaneState(float Weight, bool Collapsed, bool? Hidden = null);
 

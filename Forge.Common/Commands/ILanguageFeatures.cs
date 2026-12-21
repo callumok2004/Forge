@@ -34,6 +34,8 @@ public interface ILanguageFeatures
 
 	Task<IReadOnlyList<DocumentHighlight>> DocumentHighlightsAsync(string path, int line, int column) => Task.FromResult<IReadOnlyList<DocumentHighlight>>([]);
 
+	Task<IReadOnlyList<(int Start, int End, string? Kind)>> FoldingRangesAsync(string path) => Task.FromResult<IReadOnlyList<(int Start, int End, string? Kind)>>([]);
+
 	Task<IReadOnlyList<CodeActionEntry>> CodeActionsAsync(string path, int startLine, int startColumn, int endLine, int endColumn, bool automatic) => Task.FromResult<IReadOnlyList<CodeActionEntry>>([]);
 
 	Task ExecuteCodeActionAsync(int index) => Task.CompletedTask;

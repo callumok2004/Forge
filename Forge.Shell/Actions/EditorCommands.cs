@@ -92,5 +92,33 @@ public static class EditorCommands
 		Add("editor.action.clipboardPasteAction", "Paste", "Ctrl+V", static view => view.InsertText(Clipboard.GetText()));
 		Add("undo", "Undo", "Ctrl+Z", static view => view.Undo());
 		Add("redo", "Redo", "Ctrl+Y", static view => view.Redo());
+
+		Add("editor.fold", "Fold", "Ctrl+Shift+[", static view => view.Fold(static (folding, line) => folding.Fold(line)));
+		Add("editor.unfold", "Unfold", "Ctrl+Shift+]", static view => view.Fold(static (folding, line) => folding.Unfold(line)));
+		Add("editor.toggleFold", "Toggle Fold", "Ctrl+K Ctrl+L", static view => view.Fold(static (folding, line) => folding.Toggle(line)));
+		Add("editor.foldRecursively", "Fold Recursively", "Ctrl+K Ctrl+[", static view => view.Fold(static (folding, line) => folding.SetRecursively(line, true)));
+		Add("editor.unfoldRecursively", "Unfold Recursively", "Ctrl+K Ctrl+]", static view => view.Fold(static (folding, line) => folding.SetRecursively(line, false)));
+		Add("editor.toggleFoldRecursively", "Toggle Fold Recursively", "Ctrl+K Ctrl+Shift+L", static view => view.Fold(static (folding, line) => folding.ToggleRecursively(line)));
+		Add("editor.foldAll", "Fold All", "Ctrl+K Ctrl+0", static view => view.Fold(static (folding, _) => folding.SetAll(true)));
+		Add("editor.unfoldAll", "Unfold All", "Ctrl+K Ctrl+J", static view => view.Fold(static (folding, _) => folding.SetAll(false)));
+		Add("editor.foldAllExcept", "Fold All Except Selected", "Ctrl+K Ctrl+-", static view => view.Fold(static (folding, line) => folding.SetAllExcept(line, true)));
+		Add("editor.unfoldAllExcept", "Unfold All Except Selected", "Ctrl+K Ctrl+=", static view => view.Fold(static (folding, line) => folding.SetAllExcept(line, false)));
+		Add("editor.foldAllBlockComments", "Fold All Block Comments", "Ctrl+K Ctrl+/", static view => view.Fold(static (folding, _) => folding.SetKind(FoldKind.Comment, true)));
+		Add("editor.foldAllMarkerRegions", "Fold All Regions", "Ctrl+K Ctrl+8", static view => view.Fold(static (folding, _) => folding.SetKind(FoldKind.Region, true)));
+		Add("editor.unfoldAllMarkerRegions", "Unfold All Regions", "Ctrl+K Ctrl+9", static view => view.Fold(static (folding, _) => folding.SetKind(FoldKind.Region, false)));
+		Add("editor.foldLevel1", "Fold Level 1", "Ctrl+K Ctrl+1", static view => view.Fold(static (folding, line) => folding.FoldLevel(1, line)));
+		Add("editor.foldLevel2", "Fold Level 2", "Ctrl+K Ctrl+2", static view => view.Fold(static (folding, line) => folding.FoldLevel(2, line)));
+		Add("editor.foldLevel3", "Fold Level 3", "Ctrl+K Ctrl+3", static view => view.Fold(static (folding, line) => folding.FoldLevel(3, line)));
+		Add("editor.foldLevel4", "Fold Level 4", "Ctrl+K Ctrl+4", static view => view.Fold(static (folding, line) => folding.FoldLevel(4, line)));
+		Add("editor.foldLevel5", "Fold Level 5", "Ctrl+K Ctrl+5", static view => view.Fold(static (folding, line) => folding.FoldLevel(5, line)));
+		Add("editor.foldLevel6", "Fold Level 6", "Ctrl+K Ctrl+6", static view => view.Fold(static (folding, line) => folding.FoldLevel(6, line)));
+		Add("editor.foldLevel7", "Fold Level 7", "Ctrl+K Ctrl+7", static view => view.Fold(static (folding, line) => folding.FoldLevel(7, line)));
+		Add("editor.gotoParentFold", "Go to Parent Fold", string.Empty, static view => GoToFold(view, view.Folding?.ParentLine(view.CaretLine)));
+		Add("editor.gotoPreviousFold", "Go to Previous Folding Range", string.Empty, static view => GoToFold(view, view.Folding?.SiblingLine(view.CaretLine, -1)));
+		Add("editor.gotoNextFold", "Go to Next Folding Range", string.Empty, static view => GoToFold(view, view.Folding?.SiblingLine(view.CaretLine, 1)));
+	}
+
+	private static void GoToFold(TextView view, int? line) {
+		if (line is >= 0 and int target) view.MoveTo(view.Snapshot.GetLineStartOffset(target), extend: false);
 	}
 }

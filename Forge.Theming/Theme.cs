@@ -17,6 +17,8 @@ public static class Theme
 	public static readonly Color DiffInsertedTextBackground = Color.Parse("#3fd8a022");
 	public static readonly Color DiffRemovedTextBackground = Color.Parse("#ff8a8a22");
 	public static readonly Color SelectionBackground = Color.Parse("#1f5bff40");
+	public static readonly Color EditorFoldBackground = SelectionBackground.WithAlpha(SelectionBackground.A * 0.3f);
+	public static readonly Color EditorFoldPlaceholderForeground = Color.Parse("#808080");
 	public static readonly Color EditorLinkActiveForeground = Color.Parse("#4e94ce");
 	public static readonly Color EditorCodeLensForeground = Color.Parse("#4a5568");
 	public static readonly Color EditorInlayHintForeground = Color.Parse("#7d8aa0");

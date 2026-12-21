@@ -580,11 +580,15 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	public Dictionary<string, EditorViewState> ViewStates { get; set; } = [];
 
 	public void Open(Document document) {
-		TextView view = new(document.Buffer, document.Path) { Diff = Diff };
+		TextView view = new(document.Buffer, document.Path) { Diff = Diff, Folding = Settings.Current.Folding ? new FoldingModel() : null };
 
 		if (document.Path is null && document.VirtualUri is { } virtualUri) view.Highlighter.SetLanguage(Forge.Syntax.Languages.ForPath(VirtualFileName(virtualUri)));
 
-		if (document.Path is { } path && ViewStates.TryGetValue(path, out EditorViewState? state)) view.RestoreViewState(state.Anchor, state.Caret, state.ScrollTop);
+		if (document.Path is { } path && ViewStates.TryGetValue(path, out EditorViewState? state)) {
+			view.RestoreViewState(state.Anchor, state.Caret, state.ScrollTop);
+
+			if (state.Folded is { } folded) view.Folding?.Restore(folded);
+		}
 
 		int at = _documents.Count;
 
@@ -935,7 +939,7 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 		if (_panes[index] is not null || _documents[index].Path is not { } path) return;
 
 		TextView view = _views[index];
-		ViewStates[path] = new EditorViewState(view.SelectionAnchor, view.CaretOffset, view.ScrollY);
+		ViewStates[path] = new EditorViewState(view.SelectionAnchor, view.CaretOffset, view.ScrollY, view.Folding?.Collapsed() is { Length: > 0 } folded ? folded : null);
 	}
 
 	private void TouchHistory() {
@@ -1690,11 +1694,15 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	private bool _floatingLastFrame;
 	private int _sourceControlBadge = -1;
 
+	public Action? RequestFrame { get; set; }
+
 	public void UpdateBeforeFrame() {
 
 		PublishActiveDocument();
 
 		if (ActiveView is { } editing) {
+			if (ActiveDiff is null) FoldingRequests.Tick(editing, ActiveFilePath, IntelliSense?.Features, () => RequestFrame?.Invoke());
+
 			editing.FindSettings = Find.Options;
 			editing.RevealedQuery = Find.IsOpen && !Find.Query.IsEmpty ? Find.Query.ToString() : null;
 		}

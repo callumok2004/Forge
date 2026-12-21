@@ -401,11 +401,18 @@ public sealed class Minimap
 		return Width;
 	}
 
+	private int _foldGeneration;
+
 	private void SyncModel(TextView view) {
 		TextSnapshot snapshot = view.Snapshot;
 
 		if (!ReferenceEquals(view, _view)) {
 			_view = view;
+			_lastRenderData = null;
+		}
+
+		if (view.FoldGeneration != _foldGeneration) {
+			_foldGeneration = view.FoldGeneration;
 			_lastRenderData = null;
 		}
 

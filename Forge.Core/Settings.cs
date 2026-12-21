@@ -32,6 +32,14 @@ public sealed class Settings
 
 	public float UiFontSize { get; private set; } = 13f;
 
+	public bool Folding { get; private set; } = true;
+
+	public bool FoldingHighlight { get; private set; } = true;
+
+	public bool FoldingByIndentation { get; private set; }
+
+	public string ShowFoldingControls { get; private set; } = "mouseover";
+
 	public bool SelectionHighlight { get; private set; } = true;
 
 	public bool SelectionHighlightMultiline { get; private set; }
@@ -281,6 +289,10 @@ public sealed class Settings
 
 		EditorFontFamily = FontStack(root, "editor.fontFamily", defaults.EditorFontFamily);
 		UiFontFamily = FontStack(root, "window.uiFontFamily", defaults.UiFontFamily);
+		Folding = Boolean(root, "editor.folding", defaults.Folding);
+		FoldingHighlight = Boolean(root, "editor.foldingHighlight", defaults.FoldingHighlight);
+		FoldingByIndentation = Choice(root, "editor.foldingStrategy", "auto", "auto", "indentation") == "indentation";
+		ShowFoldingControls = Choice(root, "editor.showFoldingControls", defaults.ShowFoldingControls, "always", "never", "mouseover");
 		SelectionHighlight = Boolean(root, "editor.selectionHighlight", defaults.SelectionHighlight);
 		SelectionHighlightMultiline = Boolean(root, "editor.selectionHighlightMultiline", defaults.SelectionHighlightMultiline);
 		SelectionHighlightMaxLength = Math.Max(0, (int)Number(root, "editor.selectionHighlightMaxLength", defaults.SelectionHighlightMaxLength));

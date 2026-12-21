@@ -101,6 +101,8 @@ public sealed class RoslynFeatures(RoslynLanguageClient server, DotnetSettings s
 		return [.. highlights.Select(static highlight => new DocumentHighlight(highlight.Line, highlight.StartColumn, highlight.EndLine, highlight.EndColumn, (DocumentHighlightKind)Math.Clamp(highlight.Kind, 1, 3)))];
 	}
 
+	public Task<IReadOnlyList<(int Start, int End, string? Kind)>> FoldingRangesAsync(string path) => server.Navigation.FoldingRangesAsync(path);
+
 	public async Task<DefinitionResult?> DefinitionAsync(string path, int line, int column) {
 		Task<IReadOnlyList<ServerLocation>> pendingImplementations = settings.PreferImplementation ? server.Navigation.ImplementationsAsync(path, line, column) : Task.FromResult<IReadOnlyList<ServerLocation>>([]);
 		IReadOnlyList<ServerLocation> definitions = await server.Navigation.DefinitionsAsync(path, line, column).ConfigureAwait(false);

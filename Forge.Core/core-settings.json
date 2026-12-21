@@ -32,6 +32,10 @@
 		"category": "Text Editor",
 		"title": "Minimap",
 		"properties": {
+			"editor.folding": { "type": "boolean", "default": true, "description": "Controls whether the editor has code folding enabled." },
+			"editor.foldingStrategy": { "type": "string", "enum": ["auto", "indentation"], "enumDescriptions": ["Use a language-specific folding strategy if available, else the indentation-based one.", "Use the indentation-based folding strategy."], "default": "auto", "description": "Controls the strategy for computing folding ranges." },
+			"editor.foldingHighlight": { "type": "boolean", "default": true, "description": "Controls whether the editor should highlight folded ranges." },
+			"editor.showFoldingControls": { "type": "string", "enum": ["always", "never", "mouseover"], "enumDescriptions": ["Always show the folding controls.", "Never show the folding controls and reduce the gutter size.", "Only show the folding controls when the mouse is over the gutter."], "default": "mouseover", "description": "Controls when the folding controls on the gutter are shown." },
 			"editor.selectionHighlight": { "type": "boolean", "default": true, "description": "Controls whether the editor should highlight matches similar to the selection." },
 			"editor.selectionHighlightMaxLength": { "type": "integer", "default": 200, "minimum": 0, "description": "Controls how many characters can be in the selection before similiar matches are not highlighted. Set to zero for unlimited." },
 			"editor.selectionHighlightMultiline": { "type": "boolean", "default": false, "description": "Controls whether the editor should highlight selection matches that span multiple lines." },

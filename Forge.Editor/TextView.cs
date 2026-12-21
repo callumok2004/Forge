@@ -10,7 +10,7 @@ using Forge.Theming;
 
 namespace Forge.Editor;
 
-public sealed class TextView : ITextView
+public sealed partial class TextView : ITextView
 {
 	public TextView(TextBuffer buffer, string? path = null) {
 		Path = path;
@@ -27,6 +27,8 @@ public sealed class TextView : ITextView
 		Diagonal,
 		Hidden,
 		Moved,
+		Lens,
+		Folded,
 	}
 
 	public readonly record struct ViewZone(int Id, int AfterLine, float Height, int Hide = 0, ZoneKind Kind = ZoneKind.Space);
@@ -45,9 +47,10 @@ public sealed class TextView : ITextView
 		if (hide > 0) _hiddenZones++;
 		int index = 0;
 
-		while (index < _zones.Count && _zones[index].AfterLine <= afterLine) index++;
+		while (index < _zones.Count && (_zones[index].AfterLine < afterLine || (_zones[index].AfterLine == afterLine && _zones[index].Kind != ZoneKind.Folded))) index++;
 
 		_zones.Insert(index, zone);
+		_layoutDirty = true;
 		return zone.Id;
 	}
 
@@ -55,6 +58,8 @@ public sealed class TextView : ITextView
 		int index = _zones.FindIndex(zone => zone.Id == id);
 
 		if (index >= 0) _zones[index] = _zones[index] with { Height = height };
+
+		_layoutDirty = true;
 	}
 
 	public void RemoveZone(int id) {
@@ -65,6 +70,7 @@ public sealed class TextView : ITextView
 		if (_zones[index].Hide > 0) _hiddenZones--;
 
 		_zones.RemoveAt(index);
+		_layoutDirty = true;
 	}
 
 	public bool HasHiddenLines => _hiddenZones > 0;
@@ -72,25 +78,15 @@ public sealed class TextView : ITextView
 	public bool IsHiddenLine(int line) {
 		if (_hiddenZones == 0) return false;
 
-		foreach (ViewZone zone in _zones) {
-			if (zone.AfterLine >= line) break;
-
-			if (zone.Hide > 0 && line <= zone.AfterLine + zone.Hide) return true;
-		}
-
-		return false;
+		int at = LastHiding(ZonesAbove(line));
+		return at >= 0 && line <= _zones[at].AfterLine + _zones[at].Hide;
 	}
 
 	private float ZonesBefore(int line, float lineHeight) {
-		float total = 0f;
+		if (_zones.Count == 0) return 0f;
 
-		foreach (ViewZone zone in _zones) {
-			if (zone.AfterLine >= line) break;
-
-			total += zone.Height - (Math.Min(zone.Hide, line - zone.AfterLine - 1) * lineHeight);
-		}
-
-		return total;
+		int above = ZonesAbove(line);
+		return _heightsBefore[above] - (HiddenAbove(line, above) * lineHeight);
 	}
 
 	public float Scale { get; set; } = 1f;
@@ -211,7 +207,7 @@ public sealed class TextView : ITextView
 				continue;
 			}
 
-			LensRow added = new(AddZone(line.Line - 1, rowHeight), line.Segments);
+			LensRow added = new(AddZone(line.Line - 1, rowHeight, 0, ZoneKind.Lens), line.Segments);
 			MarkShown(added);
 			_lensRows.Add(added);
 		}
@@ -408,7 +404,7 @@ public sealed class TextView : ITextView
 			float opacity = row.ShownAt == 0 ? 0f : Math.Clamp((now - row.ShownAt) / (float)CodeLensFadeMilliseconds, 0f, 1f);
 			Theming.Color foreground = Theme.EditorCodeLensForeground.WithAlpha(Theme.EditorCodeLensForeground.A * opacity);
 
-			if (_zones.Find(zone => zone.Id == row.ZoneId) is not { Id: > 0 } zone) continue;
+			if (_zones.Find(zone => zone.Id == row.ZoneId) is not { Id: > 0 } zone || IsHiddenLine(zone.AfterLine + 1)) continue;
 
 			float top = y + ZoneTop(zone.Id, lineHeight) - ScrollY;
 
@@ -453,36 +449,33 @@ public sealed class TextView : ITextView
 	public float TopOf(int line, float lineHeight) => (line * lineHeight) + ZonesBefore(line, lineHeight);
 
 	public float ZoneTop(int id, float lineHeight) {
-		float above = 0f;
+		int index = _zones.FindIndex(zone => zone.Id == id);
 
-		foreach (ViewZone zone in _zones) {
-			if (zone.Id == id) return ((zone.AfterLine + 1) * lineHeight) + above;
+		if (index < 0) return 0f;
 
-			above += zone.Height - (zone.Hide * lineHeight);
-		}
-
-		return 0f;
+		EnsureLayout();
+		return ((_zones[index].AfterLine + 1 - _hiddenBefore[index]) * lineHeight) + _heightsBefore[index];
 	}
 
 	public float ContentHeight(float lineHeight) {
-		float total = Snapshot.LineCount * lineHeight;
-
-		foreach (ViewZone zone in _zones) total += zone.Height - (zone.Hide * lineHeight);
-
-		return total;
+		EnsureLayout();
+		return ((Snapshot.LineCount - _hiddenBefore[_zones.Count]) * lineHeight) + _heightsBefore[_zones.Count];
 	}
 
 	public int LineAtY(float contentY, float lineHeight) {
 		float consumed = 0f;
 
-		foreach (ViewZone zone in _zones) {
+		EnsureLayout();
+
+		for (int i = 0; i < _zones.Count; i++) {
+			ViewZone zone = _zones[i];
 			float zoneTop = ((zone.AfterLine + 1) * lineHeight) + consumed;
 
 			if (contentY < zoneTop) break;
 
-			if (contentY < zoneTop + zone.Height) return Math.Clamp(zone.AfterLine, 0, Math.Max(0, Snapshot.LineCount - 1));
+			if (contentY < zoneTop + _heights[i]) return Math.Clamp(zone.AfterLine, 0, Math.Max(0, Snapshot.LineCount - 1));
 
-			consumed += zone.Height - (zone.Hide * lineHeight);
+			consumed += _heights[i] - (zone.Hide * lineHeight);
 		}
 
 		return Math.Clamp((int)((contentY - consumed) / lineHeight), 0, Math.Max(0, Snapshot.LineCount - 1));
@@ -518,12 +511,15 @@ public sealed class TextView : ITextView
 		if (caretInside) CaretOffset = ClampedOffset(Snapshot, caretLine, caretColumn, change);
 		if (anchorInside) SelectionAnchor = ClampedOffset(Snapshot, anchorLine, anchorColumn, change);
 
-		if (_zones.Count == 0) return;
+		if (_zones.Count == 0 && Folding is null) return;
 
 		int removed = buffer.RemovedText(change).Count('\n');
 		int inserted = buffer.InsertedText(change).Count('\n');
 
-		if (removed == inserted) return;
+		if (removed == inserted) {
+			TrackFolds(before, change, removed, inserted);
+			return;
+		}
 
 		int line = Snapshot.GetLineAt(Math.Min(change.Offset, Snapshot.Length));
 
@@ -532,6 +528,9 @@ public sealed class TextView : ITextView
 
 			_zones[i] = _zones[i] with { AfterLine = Math.Max(line, _zones[i].AfterLine - removed + inserted) };
 		}
+
+		_layoutDirty = true;
+		TrackFolds(before, change, removed, inserted);
 	}
 
 	private static (int Line, int Column) Position(TextSnapshot snapshot, int offset) {
@@ -667,7 +666,12 @@ public sealed class TextView : ITextView
 		buffer.CursorState = CurrentSelection;
 		buffer.Changed += OnBufferChanged;
 		_zones.Clear();
+		_foldZones.Clear();
+		_layoutDirty = true;
 		_hiddenZones = 0;
+
+		if (Folding is not null) Folding = new FoldingModel();
+
 		_lensRows.Clear();
 		Snapshot = buffer.CreateSnapshot();
 		ScrollY = 0;
@@ -727,7 +731,7 @@ public sealed class TextView : ITextView
 
 		if (target > 0 && target < Snapshot.Length && char.IsLowSurrogate(Snapshot[target]) && char.IsHighSurrogate(Snapshot[target - 1])) target += delta > 0 ? 1 : -1;
 
-		MoveTo(target, extend);
+		MoveTo(SkipHidden(target, delta), extend);
 	}
 
 	public void MoveVertical(int deltaLines, bool extend) {
@@ -744,7 +748,7 @@ public sealed class TextView : ITextView
 
 		int column = _desiredColumn >= 0 ? _desiredColumn : VisualColumnAt(line, CaretOffset);
 
-		int targetLine = Math.Clamp(line + deltaLines, 0, Snapshot.LineCount - 1);
+		int targetLine = _hiddenZones == 0 ? Math.Clamp(line + deltaLines, 0, Snapshot.LineCount - 1) : ModelLine(Math.Clamp(ViewLine(line) + deltaLines, 0, ViewLine(Snapshot.LineCount - 1)));
 		int offset = OffsetForVisualColumn(targetLine, column);
 
 		CaretOffset = Math.Clamp(offset, 0, Snapshot.Length);
@@ -784,7 +788,7 @@ public sealed class TextView : ITextView
 			while (offset > 0 && IsWordCharacter(Snapshot[offset - 1])) offset--;
 		}
 
-		MoveTo(offset, extend);
+		MoveTo(SkipHidden(offset, direction), extend);
 	}
 
 	public void SelectWordAt(int offset) {
@@ -1501,11 +1505,13 @@ public sealed class TextView : ITextView
 	public int? CenterLineOnNextRender { get; set; }
 
 	public void RevealLineInCenter(int line, float lineHeight, float viewportHeight) {
+		RevealFolded();
 		ScrollY = TopOf(line, lineHeight) - ((viewportHeight - lineHeight) / 2f);
 		ClampScroll(lineHeight, viewportHeight);
 	}
 
 	public void RevealLineInCenterIfOutsideViewport(int line, float lineHeight, float viewportHeight) {
+		RevealFolded();
 		float top = TopOf(line, lineHeight);
 
 		if (top >= ScrollY && top + lineHeight <= ScrollY + viewportHeight) return;
@@ -1515,6 +1521,8 @@ public sealed class TextView : ITextView
 	}
 
 	public void EnsureCaretVisible(ITextFont font, float viewportWidth, float viewportHeight) {
+		RevealFolded();
+
 		float lineHeight = font.GetLineHeight();
 		float caretTop = TopOf(CaretLine, lineHeight);
 
@@ -1540,7 +1548,7 @@ public sealed class TextView : ITextView
 
 	public float GutterWidth(ITextFont font) {
 		int digits = Math.Max(2, DigitCount(Snapshot.LineCount));
-		return GlyphMarginWidth + GutterPaddingLeft + (digits * font.GetCellWidth()) + GutterPaddingRight;
+		return GlyphMarginWidth + GutterPaddingLeft + (digits * font.GetCellWidth()) + GutterRight;
 	}
 
 	public int OffsetFromPoint(ITextFont font, float x, float y, float viewportX, float viewportY) {
@@ -1590,7 +1598,7 @@ public sealed class TextView : ITextView
 
 		Occurrences.Update(Snapshot, Selection, FindSettings, RevealedQuery);
 
-		if (!_rendered || _renderedOccurrences != Occurrences.Generation ||
+		if (!_rendered || _renderedOccurrences != Occurrences.Generation || _renderedFolds != FoldGeneration ||
 			_renderedX != viewportX || _renderedY != viewportY ||
 			_renderedWidth != viewportWidth || _renderedHeight != viewportHeight ||
 			_renderedScrollX != ScrollX || _renderedScrollY != ScrollY) return viewport;
@@ -1631,6 +1639,7 @@ public sealed class TextView : ITextView
 
 		_rendered = true;
 		_renderedOccurrences = Occurrences.Generation;
+		_renderedFolds = FoldGeneration;
 		_renderedX = x;
 		_renderedY = y;
 		_renderedWidth = width;
@@ -1758,6 +1767,10 @@ public sealed class TextView : ITextView
 
 			if (ProblemLenses is not null && ProblemLenses.TryGetValue(line, out ProblemLens lens)) painter.FillRectangle(x + gutterWidth, lineTop, width - gutterWidth, lineHeight, LensBackground(lens.Severity));
 
+			bool folded = IsFolded(line);
+
+			if (folded && HighlightFolds) painter.FillRectangle(x + gutterWidth, lineTop, width - gutterWidth, lineHeight, Theme.EditorFoldBackground);
+
 			DrawExecutionLine(painter, line, x, lineTop, width, lineHeight);
 
 			painter.PushClip(textAreaLeft, lineTop, textAreaWidth, lineHeight);
@@ -1779,7 +1792,7 @@ public sealed class TextView : ITextView
 
 			DrawSquiggles(painter, line, textLeft, lineTop, lineHeight);
 
-			float hintLeft = DrawInlineValue(painter, line, textLeft, lineTop, lineHeight);
+			float hintLeft = folded ? DrawFoldPlaceholder(painter, line, textLeft, lineTop, lineHeight) : DrawInlineValue(painter, line, textLeft, lineTop, lineHeight);
 			float trailing = DrawLineHint(painter, line, hintLeft, textLeft, lineTop);
 			trailing = DrawProblemLens(painter, line, trailing, lineTop);
 
@@ -1791,6 +1804,7 @@ public sealed class TextView : ITextView
 
 			DrawChangeMark(painter, line, x + gutterWidth, lineTop, lineHeight);
 			DrawLineNumber(painter, line, caretLine, x, lineTop, gutterWidth);
+			DrawFoldIcon(painter, line, x + gutterWidth, lineTop, lineHeight);
 			DrawGlyphMargin(painter, line, x, lineTop, lineHeight);
 			DrawLightbulb(painter, line, x, textLeft, lineTop, lineHeight);
 		}
@@ -2377,7 +2391,7 @@ public sealed class TextView : ITextView
 
 		float scale = Scale;
 		float width = ChangeMarkWidth * scale;
-		float laneX = MathF.Round(divider - GutterPaddingRight + ((GutterPaddingRight - width) / 2f));
+		float laneX = MathF.Round(divider - GutterRight + (((Folding is null ? GutterPaddingRight : FoldingPaddingRight) - width) / 2f));
 
 		if (change.Kind == GitChangeKind.Deleted) {
 			float size = MathF.Round(lineHeight / 4f);
@@ -2407,7 +2421,7 @@ public sealed class TextView : ITextView
 		Span<char> digits = stackalloc char[12];
 		if (!(line + 1).TryFormat(digits, out int written)) return;
 
-		float textX = x + gutterWidth - GutterPaddingRight - (written * font.GetCellWidth());
+		float textX = x + gutterWidth - GutterRight - (written * font.GetCellWidth());
 
 		Color color = line == caretLine ? Theme.LineNumberActiveForeground : Theme.LineNumberForeground;
 		painter.DrawText(painter.GetCode(), digits[..written], textX, lineTop + font.GetBaseline(), color);
