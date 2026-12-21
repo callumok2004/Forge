@@ -1679,7 +1679,14 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 			if (group.ActiveDiff is null) FoldingRequests.Tick(editing, group.ActiveFilePath, group.ActiveFilePath is { } edited ? IntelliSense?.FeaturesFor(edited) : null, () => RequestFrame?.Invoke());
 
 			ILanguageFeatures? outline = group.ActiveDiff is null && group.ActiveFilePath is { } outlined ? IntelliSense?.FeaturesFor(outlined) : null;
-			group.Breadcrumbs.SetSymbols(group.Symbols.Tick(editing.Buffer, group.ActiveFilePath, outline, () => RequestFrame?.Invoke()), editing.CaretLine + 1, editing.CaretColumn + 1);
+			IReadOnlyList<DocumentSymbol> symbols = group.Symbols.Tick(editing.Buffer, group.ActiveFilePath, outline, () => RequestFrame?.Invoke());
+
+			editing.StickyLineCount = group.ActiveDiff is null && Settings.Current.StickyScrollEnabled ? Settings.Current.StickyScrollMaxLineCount : 0;
+
+			if (symbols.Count > 0) editing.SetStickyScopes(symbols, () => symbols.Select(static symbol => (symbol.Line - 1, symbol.EndLine - 1)));
+			else editing.UseFoldingForStickyScopes();
+
+			group.Breadcrumbs.SetSymbols(symbols, editing.CaretLine + 1, editing.CaretColumn + 1);
 			editing.FindSettings = Find.Options;
 			editing.RevealedQuery = ReferenceEquals(group, FindGroup) && Find.IsOpen && !Find.Query.IsEmpty ? Find.Query.ToString() : null;
 		}

@@ -11,6 +11,7 @@ public sealed class FoldingModel
 	public sealed record Result(int Version, List<FoldRange> Ranges, bool Final);
 
 	private Region[] _regions = [];
+	private (Region[] Source, (int Start, int End)[] Scopes)? _scopes;
 	private int[] _restore = [];
 	private volatile Result? _pending;
 
@@ -43,6 +44,14 @@ public sealed class FoldingModel
 			if (region.Collapsed) lines.Add(region.Start);
 
 		return [.. lines];
+	}
+
+	public (int Start, int End)[] Scopes {
+		get {
+			if (_scopes is not { } known || !ReferenceEquals(known.Source, _regions)) _scopes = known = (_regions, [.. _regions.Where(static region => region.Kind != FoldKind.Comment).Select(static region => (region.Start, region.End + 1))]);
+
+			return known.Scopes;
+		}
 	}
 
 	public bool Update(List<FoldRange> ranges, int caretLine, bool final) {

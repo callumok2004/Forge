@@ -1553,7 +1553,9 @@ public sealed partial class TextView : ITextView
 		float lineHeight = font.GetLineHeight();
 		float caretTop = TopOf(CaretLine, lineHeight);
 
-		if (caretTop < ScrollY) ScrollY = caretTop;
+		float covered = EnclosingScopes(CaretLine) * lineHeight;
+
+		if (caretTop < ScrollY + covered) ScrollY = caretTop - covered;
 		else if (caretTop + lineHeight > ScrollY + viewportHeight) {
 			ScrollY = caretTop + lineHeight - viewportHeight;
 		}
@@ -1852,6 +1854,9 @@ public sealed partial class TextView : ITextView
 		if (CaretVisible) DrawCaret(painter, caretLine, firstLine, textLeft, y, lineHeight);
 
 		painter.PopClip();
+
+		ComputeSticky(lineHeight, height);
+		DrawSticky(painter, x, y, width, gutterWidth, textLeft, lineHeight);
 
 		painter.PopClip();
 

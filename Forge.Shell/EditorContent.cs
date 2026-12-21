@@ -136,6 +136,16 @@ public sealed class EditorContent : Panel
 			return;
 		}
 
+		if (!_selecting && _scrollbarView is null) {
+			if (view.HoverSticky(barX, barY)) Repaint();
+
+			if (view.HoveredStickyLine >= 0) {
+				IntelliSense?.PointerLeft();
+				Cursor = CursorCode.Hand;
+				return;
+			}
+		}
+
 		if (_scrollbarView is { } dragging) {
 			dragging.DragScrollbar(barX, barY);
 
@@ -283,6 +293,8 @@ public sealed class EditorContent : Panel
 			Repaint();
 		}
 
+		if (_group.ActiveView?.HoverSticky(-1f, -1f) == true) Repaint();
+
 		IntelliSense?.Navigation.Clear();
 		IntelliSense?.PointerLeft();
 		_workbench.BlameHover?.Leave();
@@ -305,6 +317,14 @@ public sealed class EditorContent : Panel
 		_workbench.ActivateGroup(_group);
 		IntelliSense?.Dismiss();
 		RequestFocus();
+
+		(float stickyX, float stickyY) = Absolute(x, y);
+
+		if (button == MouseButton.Left && _group.ActiveView is { } sticky && !_group.Minimap.Contains(stickyX, stickyY, Tall) && sticky.ClickSticky(Code, stickyX, stickyY, _group.EditorLeft + DiffOffset + _group.TextInset)) {
+			Changed?.Invoke();
+			Repaint();
+			return true;
+		}
 
 		if (button == MouseButton.Right && _group.ActiveDiff is null && _group.ActiveView is { } clicked && x - GutterOffset < TextView.GlyphMarginWidth) {
 			int line = clicked.Snapshot.GetLineAt(OffsetAt(clicked, x, y)) + 1;

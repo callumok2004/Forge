@@ -32,6 +32,10 @@ public sealed class Settings
 
 	public float UiFontSize { get; private set; } = 13f;
 
+	public bool StickyScrollEnabled { get; private set; } = true;
+
+	public int StickyScrollMaxLineCount { get; private set; } = 5;
+
 	public bool BreadcrumbsEnabled { get; private set; } = true;
 
 	public bool BreadcrumbsIcons { get; private set; } = true;
@@ -297,6 +301,8 @@ public sealed class Settings
 
 		EditorFontFamily = FontStack(root, "editor.fontFamily", defaults.EditorFontFamily);
 		UiFontFamily = FontStack(root, "window.uiFontFamily", defaults.UiFontFamily);
+		StickyScrollEnabled = Boolean(root, "editor.stickyScroll.enabled", defaults.StickyScrollEnabled);
+		StickyScrollMaxLineCount = Math.Clamp((int)Number(root, "editor.stickyScroll.maxLineCount", defaults.StickyScrollMaxLineCount), 1, 20);
 		BreadcrumbsEnabled = Boolean(root, "breadcrumbs.enabled", defaults.BreadcrumbsEnabled);
 		BreadcrumbsIcons = Boolean(root, "breadcrumbs.icons", defaults.BreadcrumbsIcons);
 		BreadcrumbsFilePath = Choice(root, "breadcrumbs.filePath", defaults.BreadcrumbsFilePath, "on", "off", "last");

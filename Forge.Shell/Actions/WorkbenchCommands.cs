@@ -195,6 +195,7 @@ public static class WorkbenchCommands
 			context.Settings.SetMinimapEnabled(workbench.ShowMinimap);
 		});
 
+		Add("editor.action.toggleStickyScroll", "Toggle Editor Sticky Scroll", "View", () => Settings.Current.SetValue("editor.stickyScroll.enabled", !Settings.Current.StickyScrollEnabled));
 		Add("breadcrumbs.focusAndSelect", "Focus and Select Breadcrumbs", "View", () => workbench.Group.Breadcrumbs.OpenLast(), "Ctrl+Shift+.");
 		Add("workbench.output.action.clearOutput", "Clear Output", "View", workbench.Panel.ClearOutput);
 		Add("workbench.output.action.toggleAutoScroll", "Toggle Auto Scrolling", "Output", () => workbench.Panel.OutputView.ScrollLocked = !workbench.Panel.OutputView.ScrollLocked);
