@@ -300,6 +300,14 @@ public sealed class FileTree : IFileTree
 		return false;
 	}
 
+	public static List<FileNode> ReadChildren(string directory) {
+		FileNode node = new(directory, Path.GetFileName(directory), isDirectory: true, -1);
+		Load(node);
+		return node.Children ?? [];
+	}
+
+	public static void LoadChildren(FileNode node) => Load(node);
+
 	private static void Load(FileNode node) {
 		if (!node.IsDirectory || node.IsGroup || node.Children is not null) return;
 

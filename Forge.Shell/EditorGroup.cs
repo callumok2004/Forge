@@ -44,6 +44,8 @@ public sealed class EditorGroup : Panel
 
 	public Breadcrumbs Breadcrumbs { get; } = new();
 
+	public SymbolRequests Symbols { get; } = new();
+
 	public EditorContent Content { get; }
 
 	public Minimap Minimap { get; } = new();
@@ -113,7 +115,7 @@ public sealed class EditorGroup : Panel
 
 		Tabs.Focused = IsActive;
 		Tabs.Sync(Documents, ActiveIndex, PaneIcon, PreviewIndex);
-		Breadcrumbs.Visible = ActiveView is not null;
+		Breadcrumbs.Visible = ActiveView is not null && Core.Settings.Current.BreadcrumbsEnabled;
 
 		EditorPane? pane = ActivePane;
 		Content.Visible = pane is null;

@@ -1041,6 +1041,41 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			group.Tabs.Dropped = workbench.Drag.Drop;
 			group.Tabs.DragCancelled = workbench.Drag.Cancel;
 
+			group.Breadcrumbs.FileChosen = path => {
+				workbench.ActivateGroup(group);
+				workbench.OpenFile(path);
+				workbench.RestoreEditorFocus();
+				Refresh();
+			};
+
+			group.Breadcrumbs.SymbolChosen = symbol => {
+				workbench.ActivateGroup(group);
+
+				if (group.ActiveFilePath is { } path) workbench.GoTo(path, symbol.Line, symbol.Column);
+
+				workbench.RestoreEditorFocus();
+				Refresh();
+			};
+
+			float previewedFrom = 0f;
+
+			group.Breadcrumbs.PickerOpened = () => previewedFrom = group.ActiveView?.ScrollY ?? 0f;
+
+			group.Breadcrumbs.SymbolPreviewed = symbol => {
+				if (group.ActiveView is { } view) view.RevealLineInCenterIfOutsideViewport(symbol.Line - 1, view.LastLineHeight, view.LastViewportHeight);
+
+				Refresh();
+			};
+
+			group.Breadcrumbs.PickerClosed = picked => {
+				if (!picked) {
+					group.ActiveView?.SetScrollY(previewedFrom);
+					workbench.RestoreEditorFocus();
+				}
+
+				Refresh();
+			};
+
 			group.Content.Changed = RefreshEditor;
 			group.Content.Pressed = Refresh;
 			group.Content.WheelZooms = () => settings.MouseWheelZoom;

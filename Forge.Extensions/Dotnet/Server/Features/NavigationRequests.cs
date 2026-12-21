@@ -81,8 +81,9 @@ public sealed class NavigationRequests(RoslynLanguageClient client)
 				if (entry?["name"]?.GetValue<string>() is not { } name) continue;
 
 				JsonNode? start = (entry["selectionRange"] ?? entry["range"] ?? entry["location"]?["range"])?["start"];
+				JsonNode? range = entry["range"] ?? entry["location"]?["range"];
 
-				into.Add(new ServerSymbol(name, entry["kind"]?.GetValue<int>() ?? 0, depth, LspJson.Line(start), LspJson.Column(start)));
+				into.Add(new ServerSymbol(name, entry["kind"]?.GetValue<int>() ?? 0, depth, LspJson.Line(start), LspJson.Column(start), LspJson.Line(range?["start"]), LspJson.Column(range?["start"]), LspJson.Line(range?["end"]), LspJson.Column(range?["end"])));
 				Collect(entry["children"] as JsonArray, depth + 1, into);
 			}
 		}

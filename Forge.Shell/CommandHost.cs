@@ -96,9 +96,11 @@ public sealed class CommandHost(Workbench workbench, Action refresh) : ICommandH
 		refresh();
 	});
 
-	public void ProvideLanguageFeatures(ILanguageFeatures features) {
+	public void ProvideLanguageFeatures(ILanguageFeatures features) => workbench.Post(() => {
 		if (workbench.IntelliSense is { } intelliSense) intelliSense.Features = features;
-	}
+
+		refresh();
+	});
 
 	public void ShowPanel(string view) {
 		if (Enum.TryParse(view.Replace(" ", string.Empty), ignoreCase: true, out PanelView parsed))

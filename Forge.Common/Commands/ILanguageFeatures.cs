@@ -36,6 +36,8 @@ public interface ILanguageFeatures
 
 	Task<IReadOnlyList<(int Start, int End, string? Kind)>> FoldingRangesAsync(string path) => Task.FromResult<IReadOnlyList<(int Start, int End, string? Kind)>>([]);
 
+	Task<IReadOnlyList<DocumentSymbol>> DocumentSymbolsAsync(string path) => Task.FromResult<IReadOnlyList<DocumentSymbol>>([]);
+
 	Task<IReadOnlyList<CodeActionEntry>> CodeActionsAsync(string path, int startLine, int startColumn, int endLine, int endColumn, bool automatic) => Task.FromResult<IReadOnlyList<CodeActionEntry>>([]);
 
 	Task ExecuteCodeActionAsync(int index) => Task.CompletedTask;

@@ -195,6 +195,7 @@ public static class WorkbenchCommands
 			context.Settings.SetMinimapEnabled(workbench.ShowMinimap);
 		});
 
+		Add("breadcrumbs.focusAndSelect", "Focus and Select Breadcrumbs", "View", () => workbench.Group.Breadcrumbs.OpenLast(), "Ctrl+Shift+.");
 		Add("workbench.action.restartExtensionHost", "Restart Extension Host", "Developer", () => workbench.RestartExtensionHost?.Invoke());
 		Add("workbench.action.openProcessExplorer", "Open Process Explorer", "Developer", () => workbench.ProcessExplorer?.Toggle());
 

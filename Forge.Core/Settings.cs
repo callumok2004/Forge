@@ -32,6 +32,14 @@ public sealed class Settings
 
 	public float UiFontSize { get; private set; } = 13f;
 
+	public bool BreadcrumbsEnabled { get; private set; } = true;
+
+	public bool BreadcrumbsIcons { get; private set; } = true;
+
+	public string BreadcrumbsFilePath { get; private set; } = "on";
+
+	public string BreadcrumbsSymbolPath { get; private set; } = "on";
+
 	public bool Folding { get; private set; } = true;
 
 	public bool FoldingHighlight { get; private set; } = true;
@@ -289,6 +297,10 @@ public sealed class Settings
 
 		EditorFontFamily = FontStack(root, "editor.fontFamily", defaults.EditorFontFamily);
 		UiFontFamily = FontStack(root, "window.uiFontFamily", defaults.UiFontFamily);
+		BreadcrumbsEnabled = Boolean(root, "breadcrumbs.enabled", defaults.BreadcrumbsEnabled);
+		BreadcrumbsIcons = Boolean(root, "breadcrumbs.icons", defaults.BreadcrumbsIcons);
+		BreadcrumbsFilePath = Choice(root, "breadcrumbs.filePath", defaults.BreadcrumbsFilePath, "on", "off", "last");
+		BreadcrumbsSymbolPath = Choice(root, "breadcrumbs.symbolPath", defaults.BreadcrumbsSymbolPath, "on", "off", "last");
 		Folding = Boolean(root, "editor.folding", defaults.Folding);
 		FoldingHighlight = Boolean(root, "editor.foldingHighlight", defaults.FoldingHighlight);
 		FoldingByIndentation = Choice(root, "editor.foldingStrategy", "auto", "auto", "indentation") == "indentation";

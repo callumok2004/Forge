@@ -104,6 +104,12 @@ public sealed class ListPanel : Panel
 		Repaint();
 	}
 
+	public bool IsPointerPress { get; private set; }
+
+	public float PressX => _pressX;
+
+	public void ClearPress() => IsPointerPress = false;
+
 	public void ClearSelection() {
 		if (_selected < 0) return;
 
@@ -235,6 +241,7 @@ public sealed class ListPanel : Panel
 
 		_pressed = RowAt(y);
 		_pressX = x;
+		IsPointerPress = true;
 		_pressY = y;
 
 		if (_pressed >= 0) Select(_pressed, reveal: false);

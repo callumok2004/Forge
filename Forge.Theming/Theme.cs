@@ -70,6 +70,11 @@ public static class Theme
 	public static readonly Color BreadcrumbBackground = Color.Parse("#0d1118");
 	public static readonly Color BreadcrumbForeground = Color.Parse("#5b6678");
 	public static readonly Color BreadcrumbActiveForeground = Color.Parse("#9aa7bb");
+	public static readonly Color BreadcrumbSelectionForeground = Color.Parse("#e6ebf2");
+	public static readonly Color BreadcrumbPickerBackground = Color.Parse("#121722");
+	public static readonly Color SymbolIconClassForeground = Color.Parse("#ff9800");
+	public static readonly Color SymbolIconMethodForeground = Color.Parse("#b392f0");
+	public static readonly Color SymbolIconFieldForeground = Color.Parse("#79b8ff");
 
 	public static readonly Color ChromeBackground = Color.Parse("#0a0d12");
 	public static readonly Color ChromeForeground = Color.Parse("#8a96aa");

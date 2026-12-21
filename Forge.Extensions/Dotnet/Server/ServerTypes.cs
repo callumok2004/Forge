@@ -4,7 +4,7 @@ namespace Forge.Extensions.Dotnet.Server;
 
 public readonly record struct ServerLocation(string Path, int Line, int Column, int EndLine, int EndColumn, string Preview);
 
-public readonly record struct ServerSymbol(string Name, int Kind, int Depth, int Line, int Column);
+public readonly record struct ServerSymbol(string Name, int Kind, int Depth, int Line, int Column, int StartLine, int StartColumn, int EndLine, int EndColumn);
 
 public readonly record struct ServerTextEdit(int StartLine, int StartColumn, int EndLine, int EndColumn, string NewText);
 

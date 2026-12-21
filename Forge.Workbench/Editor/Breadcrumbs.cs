@@ -1,89 +1,302 @@
+using Forge.Common.Commands;
 using Forge.Common.Render;
 using Forge.Common.UI;
+using Forge.Core;
 using Forge.Theming;
-using Forge.UI.Controls;
 
 namespace Forge.Workbench;
 
 public sealed class Breadcrumbs : Panel
 {
-	private const int MaxSegments = 6;
-
+	private const float LeadingSpace = 16f;
+	private const float TrailingSpace = 8f;
 	private const float FileIconGap = 6f;
+	private const float SymbolIconGap = 3f;
+	private const float MaximumItemWidth = 0.8f;
+	private const long ReopenGuard = 50;
+	private const int More = -1;
+	private const int NotSymbol = -2;
 
-	private readonly Label[] _segments = new Label[MaxSegments];
-	private string? _fileName;
-	private int _fileSegment = -1;
+	private record struct Item(string Text, string Path, int Symbol, bool IsFile, float Left, float Width);
+
+	private readonly List<Item> _items = [];
+	private readonly List<int> _chain = [];
+	private readonly List<int> _nextChain = [];
+
+	private BreadcrumbPicker? _picker;
+	private IReadOnlyList<DocumentSymbol> _symbols = [];
+	private string? _root;
+	private string? _path;
+	private (bool Icons, string Files, string Symbols) _options;
+	private (float Scale, float Width) _measured;
+	private float _total;
+	private float _scroll;
+	private bool _dirty = true;
+	private int _hovered = -1;
+	private int _pressed = -1;
+	private int _open = -1;
+	private int _closed = -1;
+	private long _closedAt;
 
 	public Breadcrumbs() {
 		Name = "Breadcrumbs";
 		Dock = DockType.Top;
-		MouseInputEnabled = false;
-
-		for (int i = 0; i < MaxSegments; i++) {
-			_segments[i] = new Label { Name = $"Segment{i}", Dock = DockType.Left, Visible = false, SizeToContents = true, Foreground = Theme.BreadcrumbForeground, IconColor = static _ => Theme.BreadcrumbForeground, Padding = new Thickness(0f, 0f, Metrics.Space4, 0f) };
-			AddChild(_segments[i]);
-		}
 	}
 
-	public static float Height(float scale) => Metrics.BreadcrumbHeight * scale;
+	public Action<string>? FileChosen { get; set; }
+
+	public Action<DocumentSymbol>? SymbolChosen { get; set; }
+
+	public Action<DocumentSymbol>? SymbolPreviewed { get; set; }
+
+	public Action? PickerOpened { get; set; }
+
+	public Action<bool>? PickerClosed { get; set; }
+
+	public static float Height(float scale) => Settings.Current.BreadcrumbsEnabled ? Metrics.BreadcrumbHeight * scale : 0f;
 
 	public void SetPath(string? rootPath, string? fullPath) {
-		Span<Range> parts = stackalloc Range[32];
-		int count = 0;
-		ReadOnlySpan<char> relative = string.IsNullOrEmpty(fullPath) ? default : string.IsNullOrEmpty(rootPath) ? Path.GetFileName(fullPath.AsSpan()) : Path.GetRelativePath(rootPath, fullPath).AsSpan();
+		if (_root == rootPath && _path == fullPath) return;
 
-		if (!relative.IsEmpty) count = relative.SplitAny(parts, ['/', '\\']);
+		_root = rootPath;
+		_path = fullPath;
+		_symbols = [];
+		_chain.Clear();
+		Rebuild();
+	}
 
-		int first = Math.Max(0, count - MaxSegments);
-		int shown = count - first;
-		_fileName = shown > 0 ? Path.GetFileName(fullPath) : null;
-		_fileSegment = shown - 1;
-		Span<char> buffer = stackalloc char[512];
+	public void SetSymbols(IReadOnlyList<DocumentSymbol> symbols, int line, int column) {
+		(bool, string, string) options = (Settings.Current.BreadcrumbsIcons, Settings.Current.BreadcrumbsFilePath, Settings.Current.BreadcrumbsSymbolPath);
 
-		for (int i = 0; i < MaxSegments; i++) {
-			Label label = _segments[i];
-			label.Visible = i < shown;
+		_nextChain.Clear();
+		Enclosing(symbols, line, column, _nextChain);
 
-			if (i >= shown) continue;
+		if (ReferenceEquals(symbols, _symbols) && options == _options && _nextChain.SequenceEqual(_chain)) return;
 
-			ReadOnlySpan<char> name = relative[parts[first + i]];
-			bool last = i == shown - 1;
-			int length = 0;
+		_symbols = symbols;
+		_options = options;
+		_chain.Clear();
+		_chain.AddRange(_nextChain);
+		Rebuild();
+	}
 
-			length += Write(buffer[length..], name[..Math.Min(name.Length, buffer.Length - 40)]);
+	public static void Enclosing(IReadOnlyList<DocumentSymbol> symbols, int line, int column, List<int> chain) {
+		int depth = 0;
 
-			if (!last) length += Write(buffer[length..], " $(chevron-right)");
+		for (int i = 0; i < symbols.Count; i++) {
+			DocumentSymbol symbol = symbols[i];
 
-			label.Padding = new Thickness(last ? Metrics.IconSize + FileIconGap : 0f, 0f, Metrics.Space4, 0f);
-			label.Foreground = last ? Theme.BreadcrumbActiveForeground : Theme.BreadcrumbForeground;
-			label.SetText(buffer[..length]);
-			label.Repaint();
+			if (symbol.Depth < depth) return;
+			if (symbol.Depth > depth || !symbol.Contains(line, column)) continue;
+
+			chain.Add(i);
+			depth++;
 		}
 	}
 
-	private static int Write(Span<char> destination, ReadOnlySpan<char> text) {
-		text.CopyTo(destination);
-		return text.Length;
+	private void Rebuild() {
+		_items.Clear();
+		_dirty = true;
+		_hovered = -1;
+		Repaint();
+
+		if (string.IsNullOrEmpty(_path)) return;
+
+		string files = Settings.Current.BreadcrumbsFilePath;
+
+		if (files != "off") {
+			AddPath(_path);
+
+			if (files == "last") _items.RemoveRange(0, _items.Count - 1);
+		}
+
+		string shown = Settings.Current.BreadcrumbsSymbolPath;
+
+		if (shown == "off" || _symbols.Count == 0) return;
+
+		if (_chain.Count == 0) _items.Add(new Item("…", string.Empty, More, false, 0f, 0f));
+
+		for (int i = shown == "last" ? Math.Max(0, _chain.Count - 1) : 0; i < _chain.Count; i++) _items.Add(new Item(_symbols[_chain[i]].Name, string.Empty, _chain[i], false, 0f, 0f));
 	}
 
-	public override void PerformLayout() {
+	private void AddPath(string path) {
+		string? current = path;
+		string? root = _root is null ? null : Path.TrimEndingDirectorySeparator(_root);
+
+		while (current is { Length: > 0 } && !string.Equals(current, root, StringComparison.OrdinalIgnoreCase)) {
+			ReadOnlySpan<char> name = Path.GetFileName(current.AsSpan());
+			_items.Insert(0, new Item(name.IsEmpty ? current.TrimEnd('\\', '/') : new string(name), current, NotSymbol, ReferenceEquals(current, path), 0f, 0f));
+			current = Path.GetDirectoryName(current);
+		}
+	}
+
+	private void Measure() {
+		if (Ui is null || (!_dirty && _measured == (Scale, Wide))) return;
+
+		_dirty = false;
+		_measured = (Scale, Wide);
+
+		ITextFont font = Ui.GetFonts().GetUi();
 		float scale = Scale;
-		DockPadding = new Thickness(Metrics.SpaceMd * scale, 0f, 0f, 0f);
+		float chevron = Metrics.IconSize * scale;
+		float x = LeadingSpace * scale;
 
-		foreach (Label segment in _segments) segment.FitContents();
+		for (int i = 0; i < _items.Count; i++) {
+			Item item = _items[i];
+			float width = MathF.Min(IconSpace(item) + font.Measure(item.Text), Wide * MaximumItemWidth);
 
-		base.PerformLayout();
+			_items[i] = item with { Left = x, Width = width };
+			x += width + (i < _items.Count - 1 ? chevron : TrailingSpace * scale);
+		}
+
+		_total = x;
+		_scroll = MathF.Max(0f, _total - Wide);
 	}
 
-	public override void PostChildPaint(IPainter painter) {
-		if (_fileName is not { } name || _fileSegment < 0) return;
+	private float IconSpace(in Item item) {
+		if (item.IsFile) return (Metrics.IconSize + FileIconGap) * Scale;
 
-		Label label = _segments[_fileSegment];
-		float size = Metrics.IconSize * Scale;
-		float x = label.ScreenX + (size / 2f);
-		float y = label.ScreenY + (label.Tall / 2f);
+		return item.Symbol >= 0 && Settings.Current.BreadcrumbsIcons ? (Metrics.IconSize + SymbolIconGap) * Scale : 0f;
+	}
 
-		if (!painter.DrawFileIcon(name, x, y, size)) painter.DrawIcon(Codicon.File, x, y, size, Theme.BreadcrumbForeground);
+	private int ItemAt(float x) {
+		Measure();
+		x += _scroll;
+
+		for (int i = 0; i < _items.Count; i++)
+			if (x >= _items[i].Left && x < _items[i].Left + _items[i].Width + (Metrics.IconSize * Scale)) return i;
+
+		return -1;
+	}
+
+	public void OpenLast() => Open(_items.Count - 1, null);
+
+	private void Open(int index, float? pointerX) {
+		if ((uint)index >= (uint)_items.Count) return;
+
+		Measure();
+
+		if (_picker is null) {
+			_picker = new BreadcrumbPicker {
+				FileChosen = path => FileChosen?.Invoke(path),
+				SymbolChosen = symbol => SymbolChosen?.Invoke(symbol),
+				SymbolPreviewed = symbol => SymbolPreviewed?.Invoke(symbol),
+			};
+
+			_picker.Closed = picked => {
+				_closed = _open;
+				_closedAt = Environment.TickCount64;
+				_open = -1;
+				Repaint();
+				PickerClosed?.Invoke(picked);
+			};
+
+			_picker.Moved = delta => {
+				int next = _open + delta;
+
+				if ((uint)next >= (uint)_items.Count) return;
+
+				_picker.OnPopupDismissed();
+				Open(next, null);
+			};
+		}
+
+		Item item = _items[index];
+		float left = ScreenX + item.Left - _scroll;
+		PixelRect anchor = PixelRect.Around(left, ScreenY, item.Width, Tall);
+		float pointer = pointerX ?? left + (item.Width * 0.3f);
+
+		_open = index;
+		PickerOpened?.Invoke();
+
+
+
+		if (item.Symbol == NotSymbol) _picker.ShowFiles(item.Path, anchor, pointer);
+		else _picker.ShowSymbols(_symbols, item.Symbol, anchor, pointer);
+
+		if (!_picker.IsPopup) _open = -1;
+
+		Repaint();
+	}
+
+	public override void OnCursorMoved(float x, float y) => Hover(ItemAt(x));
+
+	public override void OnCursorExited() => Hover(-1);
+
+	private void Hover(int index) {
+		if (index == _hovered) return;
+
+		_hovered = index;
+		Cursor = index >= 0 ? CursorCode.Hand : CursorCode.Arrow;
+		Repaint();
+	}
+
+	public override bool OnMousePressed(MouseButton button, float x, float y) {
+		if (button != MouseButton.Left) return false;
+
+		int index = ItemAt(x);
+		_pressed = index == _closed && Environment.TickCount64 - _closedAt < ReopenGuard ? -1 : index;
+		return true;
+	}
+
+	public override bool OnMouseReleased(MouseButton button, float x, float y) {
+		int pressed = _pressed;
+		_pressed = -1;
+
+		if (button != MouseButton.Left || pressed < 0 || y < 0f || y >= Tall || ItemAt(x) != pressed) return false;
+
+		Open(pressed, ScreenX + x);
+		return true;
+	}
+
+	public override bool OnMouseWheeled(int delta, float x, float y) {
+		Measure();
+		float scroll = Math.Clamp(_scroll - (delta * 0.5f * Scale), 0f, MathF.Max(0f, _total - Wide));
+
+		if (scroll == _scroll) return true;
+
+		_scroll = scroll;
+		Hover(ItemAt(x));
+		Repaint();
+		return true;
+	}
+
+	public override void Paint(IPainter painter) {
+		Measure();
+
+		ITextFont font = painter.GetUi();
+		float scale = Scale;
+		float size = Metrics.IconSize * scale;
+		float centre = ScreenY + (Tall / 2f);
+		float baseline = ScreenY + ((Tall - font.GetLineHeight()) / 2f) + font.GetBaseline();
+
+		painter.PushClip(ScreenX, ScreenY, Wide, Tall);
+
+		for (int i = 0; i < _items.Count; i++) {
+			Item item = _items[i];
+			float left = ScreenX + item.Left - _scroll;
+
+			if (left + item.Width + size < ScreenX || left > ScreenX + Wide) continue;
+
+			Color color = i == _open ? Theme.BreadcrumbSelectionForeground : i == _hovered ? Theme.BreadcrumbActiveForeground : Theme.BreadcrumbForeground;
+			float space = IconSpace(item);
+
+			if (item.IsFile) {
+				if (!painter.DrawFileIcon(item.Text, left + (size / 2f), centre, size)) painter.DrawIcon(Codicon.File, left + (size / 2f), centre, size, color);
+			}
+			else if (space > 0f) {
+				SymbolKind kind = _symbols[item.Symbol].Kind;
+				painter.DrawIcon(SymbolIcons.Icon(kind), left + (size / 2f), centre, size, SymbolIcons.Foreground(kind));
+			}
+
+			painter.PushClip(left, ScreenY, item.Width, Tall);
+			painter.DrawText(font, item.Text, left + space, baseline, color);
+			painter.PopClip();
+
+			if (i == _open) painter.FillRectangle(left + space, baseline + (2f * scale), item.Width - space, MathF.Max(1f, scale), color);
+			if (i < _items.Count - 1) painter.DrawIcon(Codicon.ChevronRight, left + item.Width + (size / 2f), centre, size, Theme.BreadcrumbForeground);
+		}
+
+		painter.PopClip();
 	}
 }

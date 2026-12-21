@@ -103,6 +103,12 @@ public sealed class RoslynFeatures(RoslynLanguageClient server, DotnetSettings s
 
 	public Task<IReadOnlyList<(int Start, int End, string? Kind)>> FoldingRangesAsync(string path) => server.Navigation.FoldingRangesAsync(path);
 
+	public async Task<IReadOnlyList<DocumentSymbol>> DocumentSymbolsAsync(string path) {
+		IReadOnlyList<ServerSymbol> symbols = await server.Navigation.DocumentSymbolsAsync(path).ConfigureAwait(false);
+
+		return [.. symbols.Select(static symbol => new DocumentSymbol(symbol.Name, (SymbolKind)symbol.Kind, symbol.Depth, symbol.Line, symbol.Column, symbol.StartLine, symbol.StartColumn, symbol.EndLine, symbol.EndColumn))];
+	}
+
 	public async Task<DefinitionResult?> DefinitionAsync(string path, int line, int column) {
 		Task<IReadOnlyList<ServerLocation>> pendingImplementations = settings.PreferImplementation ? server.Navigation.ImplementationsAsync(path, line, column) : Task.FromResult<IReadOnlyList<ServerLocation>>([]);
 		IReadOnlyList<ServerLocation> definitions = await server.Navigation.DefinitionsAsync(path, line, column).ConfigureAwait(false);

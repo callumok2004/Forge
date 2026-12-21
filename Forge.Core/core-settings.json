@@ -141,5 +141,15 @@
 			"scm.repositories.sortOrder": { "type": "string", "default": "discovery time", "enum": ["discovery time", "name", "path"], "enumDescriptions": ["Repositories in the Source Control Repositories view are sorted by discovery time. Repositories in the Source Control view are sorted in the order that they were selected.", "Repositories in the Source Control Repositories and Source Control views are sorted by repository name.", "Repositories in the Source Control Repositories and Source Control views are sorted by repository path."], "description": "Controls the sort order of the repositories in the source control repositories view." },
 			"scm.repositories.selectionMode": { "type": "string", "default": "multiple", "enum": ["multiple", "single"], "enumDescriptions": ["Multiple repositories can be selected at the same time.", "Only one repository can be selected at a time."], "description": "Controls the selection mode of the repositories in the Source Control Repositories view." }
 		}
+	},
+	{
+		"category": "Workbench",
+		"title": "Breadcrumbs",
+		"properties": {
+			"breadcrumbs.enabled": { "type": "boolean", "default": true, "description": "Enable/disable navigation breadcrumbs." },
+			"breadcrumbs.filePath": { "type": "string", "default": "on", "enum": ["on", "off", "last"], "enumDescriptions": ["Show the file path in the breadcrumbs view.", "Do not show the file path in the breadcrumbs view.", "Only show the last element of the file path in the breadcrumbs view."], "description": "Controls whether and how file paths are shown in the breadcrumbs view." },
+			"breadcrumbs.symbolPath": { "type": "string", "default": "on", "enum": ["on", "off", "last"], "enumDescriptions": ["Show all symbols in the breadcrumbs view.", "Do not show symbols in the breadcrumbs view.", "Only show the current symbol in the breadcrumbs view."], "description": "Controls whether and how symbols are shown in the breadcrumbs view." },
+			"breadcrumbs.icons": { "type": "boolean", "default": true, "description": "Render breadcrumb items with icons." }
+		}
 	}
 ]

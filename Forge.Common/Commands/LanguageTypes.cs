@@ -71,5 +71,21 @@ public enum SymbolKind
 	Function = 12,
 	Variable = 13,
 	Constant = 14,
+	String = 15,
+	Number = 16,
+	Boolean = 17,
+	Array = 18,
+	Object = 19,
+	Key = 20,
+	Null = 21,
+	EnumMember = 22,
 	Struct = 23,
+	Event = 24,
+	Operator = 25,
+	TypeParameter = 26,
+}
+
+public sealed record DocumentSymbol(string Name, SymbolKind Kind, int Depth, int Line, int Column, int StartLine, int StartColumn, int EndLine, int EndColumn)
+{
+	public bool Contains(int line, int column) => (line > StartLine || (line == StartLine && column >= StartColumn)) && (line < EndLine || (line == EndLine && column <= EndColumn));
 }
