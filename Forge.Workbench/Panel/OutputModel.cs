@@ -251,7 +251,7 @@ public sealed partial class OutputModel
 
 		List<ScopedToken> tokens = [];
 		new GrammarTokenizer(grammar).Tokenize(line.Text, GrammarState.Root, tokens);
-		return line.Colors = [.. tokens.Where(static token => token.Scopes.Count > 1).Select(static token => (token.Start, token.Length, Grammars.ColorFor(token.Scopes)))];
+		return line.Colors = [.. tokens.Where(static token => token.Scopes.Count > 0).Select(static token => (token.Start, token.Length, Grammars.ColorFor(token.Scopes)))];
 	}
 
 	public static OutputLink[] LinksOf(OutputLine line) => line.Links ??= FindLinks(line.Text);
