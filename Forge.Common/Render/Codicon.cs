@@ -134,6 +134,7 @@ public enum Codicon : ushort
 	Vm = 0xEA7A,
 	Trash = 0xEA81,
 	History = 0xEA82,
+	Github = 0xEA84,
 	Dashboard = 0xEACD,
 	DeviceCamera = 0xEADA,
 	Filter = 0xEAF1,

@@ -241,6 +241,10 @@ public static class Theme
 	public static readonly Color EditorHoverBackground = EditorWidgetBackground;
 	public static readonly Color EditorHoverForeground = EditorWidgetForeground;
 	public static readonly Color EditorHoverStatusBarBackground = EditorHoverBackground.Lighten(0.2f);
+	public static readonly Color GraphHoverAdditionsForeground = Color.Parse("#81B88B");
+
+	public static readonly Color GraphHoverDeletionsForeground = Color.Parse("#C74E39");
+
 	public static readonly Color HoverShadow = Color.Parse("#00000024");
 
 	public static readonly Color MinimapSlider = Color.Parse("#ffffff14");

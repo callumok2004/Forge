@@ -65,7 +65,18 @@ public sealed class ScmGraphView : Panel
 
 	public Action<string, string, string>? ChangesOpened { get; set; }
 
-	private void OpenChanges(GitCommit commit) {
+	public Action<ScmGraphItem?, float, float>? CommitHovered { get; set; }
+
+	private void NotifyHover(int row) {
+		if (row < 0 || row >= _rows.Count || _rows[row].Kind != RowKind.Commit) {
+			CommitHovered?.Invoke(null, 0f, 0f);
+			return;
+		}
+
+		CommitHovered?.Invoke(_items[_rows[row].Item], ScreenY + (row * RowHeight * Scale) - _scrollY, RowHeight * Scale);
+	}
+
+	public void OpenChanges(GitCommit commit) {
 		if (_history is not { } history) return;
 
 		if (commit.Id == ScmGraph.IncomingId) {
@@ -218,7 +229,15 @@ public sealed class ScmGraphView : Panel
 		_scrollY -= delta / 120f * 3f * RowHeight * Scale;
 		ClampScroll();
 
-		if (_scrollY != previous) Repaint();
+		if (_scrollY != previous) {
+			Repaint();
+			int row = RowAt(y);
+
+			if (row != _hover) {
+				_hover = row;
+				NotifyHover(row);
+			}
+		}
 
 		return true;
 	}
@@ -245,11 +264,13 @@ public sealed class ScmGraphView : Panel
 		RepaintRow(_hover);
 		_hover = row;
 		RepaintRow(_hover);
+		NotifyHover(row);
 	}
 
 	public override void OnCursorExited() {
 		RepaintRow(_hover);
 		_hover = -1;
+		NotifyHover(-1);
 	}
 
 	public override bool OnMousePressed(MouseButton button, float x, float y) {
@@ -415,7 +436,7 @@ public sealed class ScmGraphView : Panel
 		if (letter.Length > 0) painter.DrawText(font, letter, right - (DecorationWidth * scale) + (((DecorationWidth * scale) - font.Measure(letter)) / 2f), baseline, color);
 	}
 
-	private static Codicon IconOf(GitRefKind kind) => kind switch {
+	public static Codicon IconOf(GitRefKind kind) => kind switch {
 		GitRefKind.Remote => Codicon.Cloud,
 		GitRefKind.Tag => Codicon.Tag,
 		_ => Codicon.GitBranch,

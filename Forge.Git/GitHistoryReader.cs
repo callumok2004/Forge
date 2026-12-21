@@ -81,6 +81,27 @@ public static class GitHistoryReader
 		return reference;
 	}
 
+	public static (int Files, int Insertions, int Deletions)? ShortStat(string root, GitCommit commit) {
+		if (GitProcess.Run(root, "diff", "--shortstat", commit.Parents.Length > 0 ? commit.Parents[0] : EmptyTree, commit.Id, "--") is not { } output) return null;
+
+		int files = 0;
+		int insertions = 0;
+		int deletions = 0;
+
+		foreach (Range range in output.AsSpan().Split(',')) {
+			ReadOnlySpan<char> part = output.AsSpan(range).Trim();
+			int space = part.IndexOf(' ');
+
+			if (space < 0 || !int.TryParse(part[..space], out int count)) continue;
+
+			if (part.Contains("file", StringComparison.Ordinal)) files = count;
+			else if (part.Contains("insertion", StringComparison.Ordinal)) insertions = count;
+			else if (part.Contains("deletion", StringComparison.Ordinal)) deletions = count;
+		}
+
+		return files == 0 ? null : (files, insertions, deletions);
+	}
+
 	public const string EmptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 	public static IReadOnlyList<GitCommitChange> Changes(string root, GitCommit commit) => Changes(root, commit.Parents.Length > 0 ? commit.Parents[0] : EmptyTree, commit.Id);

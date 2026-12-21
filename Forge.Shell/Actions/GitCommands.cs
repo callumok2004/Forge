@@ -116,6 +116,8 @@ public static class GitCommands
 				});
 			}, null);
 		};
+		CommitHover commitHover = new(graph);
+		graph.CommitHovered = commitHover.Target;
 		graph.ChangeOpened = (commit, change) => {
 			if (graph.Repository is not { } repository) return;
 

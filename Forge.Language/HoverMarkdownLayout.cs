@@ -8,12 +8,9 @@ namespace Forge.Language;
 
 public sealed class HoverMarkdownLayout
 {
-	private const float FontSize = 13f;
 	private const float LineHeightEm = 1.5f;
 	private const float HeadingLineHeight = 1.1f;
-	private const float BlockMargin = 8f;
 	private const float RuleMarginTop = 4f;
-	private const float RuleMarginBottom = -4f;
 	private const float ListIndent = 20f;
 	private const float CodePaddingEm = 0.4f;
 	private const float CodeRadius = 3f;
@@ -62,6 +59,14 @@ public sealed class HoverMarkdownLayout
 
 	public float Widest => _widest;
 
+	public float FontSize { get; init; } = 13f;
+
+	public float? LineHeight { get; init; }
+
+	public float BlockMargin { get; init; } = 8f;
+
+	public float RuleMarginBottom { get; init; } = -4f;
+
 	public void Clear() {
 		Links.Clear();
 		Icons.Clear();
@@ -72,7 +77,7 @@ public sealed class HoverMarkdownLayout
 		_widest = 0f;
 	}
 
-	private float Line => MathF.Round(FontSize * LineHeightEm * _scale);
+	private float Line => MathF.Round((LineHeight ?? FontSize * LineHeightEm) * _scale);
 
 	private ITextFont FontFor(InlineStyle style, float size, bool baseBold) {
 		bool bold = baseBold || (style & InlineStyle.Bold) != 0;
@@ -317,7 +322,7 @@ public sealed class HoverMarkdownLayout
 
 	private readonly record struct Margins(float Top, float Bottom);
 
-	private static Margins MarginsFor(MarkdownBlock block) => block.Kind switch {
+	private Margins MarginsFor(MarkdownBlock block) => block.Kind switch {
 		BlockKind.Rule => new Margins(RuleMarginTop, RuleMarginBottom),
 		BlockKind.Table => new Margins(0f, 0f),
 		_ => new Margins(BlockMargin, BlockMargin),
