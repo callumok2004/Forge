@@ -51,7 +51,11 @@ public sealed class PanelPart : Panel, IDisposable, IViewPart
 	private readonly ActionButton _splitTerminal;
 	private readonly ActionButton _killTerminal;
 	private readonly ActionButton _profiles;
+	private readonly ActionButton _clearConsole;
 	private readonly ActionButton _clearOutput;
+	private readonly ActionButton _lockOutput;
+	private readonly ActionButton _openOutput;
+	private readonly ActionButton _outputLevels;
 	private readonly SelectBox _channel;
 	private string[] _channelNames = [];
 
@@ -104,19 +108,24 @@ public sealed class PanelPart : Panel, IDisposable, IViewPart
 		_splitTerminal.Action = () => NewTerminal(TerminalProfiles.Default(Profiles, DefaultProfile), split: true);
 		_newTerminal = TitleAction(Codicon.Add, "New Terminal");
 		_newTerminal.Action = () => NewTerminal(TerminalProfiles.Default(Profiles, DefaultProfile));
+		_clearConsole = TitleAction(Codicon.ClearAll, "Clear Console");
+		_clearConsole.Action = () => ConsoleOf(Active)?.Clear();
+		_openOutput = TitleAction(Codicon.GoToFile, "Open Output in Editor");
+		_openOutput.Command = "workbench.action.openActiveLogOutputFile";
+		_lockOutput = TitleAction(Codicon.Unlock, "Toggle Auto Scrolling");
+		_lockOutput.Command = "workbench.output.action.toggleAutoScroll";
 		_clearOutput = TitleAction(Codicon.ClearAll, "Clear Output");
-		_clearOutput.Action = () => {
-			if (ReferenceEquals(_clearOutput.Parent, _title) && ConsoleOf(Active) is { } console) {
-				console.Clear();
-				return;
-			}
-
-			ActiveChannel.Clear();
-			OutputView.ClearSelection();
-		};
+		_clearOutput.Command = "workbench.output.action.clearOutput";
 
 		_channel = new SelectBox { Name = "Channel", Dock = DockType.Right, Changed = ActivateChannel };
 		_title.AddChild(_channel);
+		_outputLevels = TitleAction(Codicon.Filter, "More Filters...");
+		_outputLevels.Action = () => {
+			(float x, float y) = _outputLevels.GetAbsPos();
+			OutputView.OpenLevelMenu(x, y + _outputLevels.Tall);
+		};
+		_title.AddChild(OutputView.Filter);
+		OutputView.StateChanged = SyncOutputActions;
 
 		for (int i = 0; i < ViewTitles.Length; i++) {
 			PanelView view = (PanelView)i;
@@ -586,10 +595,15 @@ public sealed class PanelPart : Panel, IDisposable, IViewPart
 		}
 		bool outputMerged = merged && activeGroup.Contains(PanelView.Output);
 		Panel? channelHost = builtIn && !merged && Active == PanelView.Output ? _title : outputMerged ? _headers[(int)PanelView.Output] : null;
-		Panel? clearHost = outputMerged ? _headers[(int)PanelView.Output] : builtIn && !merged && (Active == PanelView.Output || IsConsole(Active)) ? _title : null;
 
-		MoveAction(_channel, channelHost);
-		MoveAction(_clearOutput, clearHost);
+		MoveAction(_clearConsole, builtIn && !merged && IsConsole(Active) ? _title : null);
+
+		ReadOnlySpan<Panel> outputActions = [_openOutput, _lockOutput, _clearOutput, _channel, _outputLevels, OutputView.Filter];
+
+		if (!ReferenceEquals(_channel.Parent, channelHost))
+			foreach (Panel action in outputActions) action.Parent?.RemoveChild(action);
+
+		foreach (Panel action in outputActions) MoveAction(action, channelHost);
 
 		foreach ((PanelView view, DebugConsoleView console, _, _) in _consoles) {
 			if (builtIn && !merged && Active == view) PlaceFilter(console, _title);
@@ -612,6 +626,20 @@ public sealed class PanelPart : Panel, IDisposable, IViewPart
 	}
 
 	#region Output channels
+
+	private void SyncOutputActions() {
+		bool locked = OutputView.ScrollLocked;
+		_lockOutput.Icon = locked ? Codicon.Lock : Codicon.Unlock;
+		_outputLevels.Icon = OutputView.HasLevelFilter ? Codicon.FilterFilled : Codicon.Filter;
+		_title.Repaint();
+	}
+
+	public Action<OutputLink>? OpenLink { get; set; }
+
+	public void ClearOutput() {
+		ActiveChannel.Clear();
+		OutputView.ResetScroll();
+	}
 
 	public void ActivateChannel(int index) {
 		IReadOnlyList<IOutputChannel> all = Channels.All();
@@ -892,9 +920,7 @@ public sealed class PanelPart : Panel, IDisposable, IViewPart
 			}
 		}
 
-		foreach ((_, DebugConsoleView console, _, _) in _consoles) {
-			TextEntry filter = console.Filter;
-
+		foreach (TextEntry filter in (IEnumerable<TextEntry>)[OutputView.Filter, .. _consoles.Select(static entry => entry.Console.Filter)]) {
 			if (!ReferenceEquals(filter.Parent, _title)) continue;
 
 			float height = DebugConsoleView.FilterControlHeight * scale;
@@ -987,11 +1013,19 @@ public sealed class PanelPart : Panel, IDisposable, IViewPart
 		float right = header.Wide - gap;
 		float select = ChannelSelectHeight * scale;
 
-		_clearOutput.SetBounds(right - action, (header.Tall - action) / 2f, action, action);
-		right -= action + gap;
+		LayoutHeaderActions(header, scale, _openOutput, _lockOutput, _clearOutput);
+		right -= (action + gap) * 3f;
 
 		float width = Math.Min(ChannelSelectWidth * scale, Math.Max(0f, right - (header.Wide * 0.4f)));
 		_channel.SetBounds(right - width, (header.Tall - select) / 2f, width, select);
+		right -= width + gap;
+
+		float height = DebugConsoleView.FilterControlHeight * scale;
+		float room = right - (header.Wide * 0.3f) - action - gap;
+		bool fits = room >= height * 3f;
+		float filter = fits ? Math.Min(PaneFilterWidth * scale, room) : 0f;
+		_outputLevels.SetBounds(right - action, (header.Tall - action) / 2f, fits ? action : 0f, fits ? action : 0f);
+		OutputView.Filter.SetBounds(right - action - gap - filter, (header.Tall - height) / 2f, filter, fits ? height : 0f);
 	}
 
 	private void LayoutConsoleHeader((PanelView View, DebugConsoleView Console, ActionButton Search, ActionButton Clear) entry, PanelPaneHeader header, float scale) {

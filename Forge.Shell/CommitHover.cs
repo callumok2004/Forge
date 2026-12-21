@@ -590,7 +590,7 @@ public sealed partial class CommitHover : Panel
 		}
 	}
 
-	private static void Launch(string target) {
+	internal static void Launch(string target) {
 		try {
 			System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
 		}

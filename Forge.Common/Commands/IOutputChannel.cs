@@ -1,5 +1,14 @@
 namespace Forge.Common.Commands;
 
+public enum OutputLevel
+{
+	Trace,
+	Debug,
+	Info,
+	Warning,
+	Error,
+}
+
 public interface IOutputChannel
 {
 	string GetName();
@@ -8,13 +17,13 @@ public interface IOutputChannel
 	void OnAppended(Action<IOutputChannel> handler);
 
 	void Append(string line);
+	void Append(string line, OutputLevel level);
 	void AppendRaw(string line);
 	void Clear();
 
-	int CopyTo(string[] destination, int skip);
+	long GetStart();
+	long Read(long from, List<string> into);
 	string ReadAll();
-	string ReadRange(int first, int last);
-	string ReadRange(int firstLine, int firstColumn, int lastLine, int lastColumn);
 }
 
 public interface IOutputChannels

@@ -976,6 +976,12 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			Refresh();
 		};
 
+		workbench.Panel.OpenLink = link => {
+			if (link.Target.StartsWith("http", StringComparison.OrdinalIgnoreCase)) CommitHover.Launch(link.Target);
+			else if (File.Exists(link.Target)) workbench.Panel.Navigate(link.Target, link.Line, link.Column);
+			else workbench.Notifications.Show(MessageSeverity.Info, $"{link.Target} does not exist", [], null);
+		};
+
 		void ShowTabMenu(EditorGroup group, int index, float x, float y) {
 			workbench.ActivateGroup(group);
 
@@ -1186,7 +1192,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 					work();
 				}
 				catch (Exception exception) when (exception is InvalidOperationException or IOException) {
-					workbench.Panel.Output.Append($"Debug UI update failed: {exception.Message}");
+					workbench.Panel.Output.Append($"Debug UI update failed: {exception.Message}", OutputLevel.Error);
 				}
 			}
 
@@ -1293,7 +1299,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 
 					if (message != lastRenderFailure) {
 						lastRenderFailure = message;
-						workbench.Panel.Output.Append($"Render failed: {message}");
+						workbench.Panel.Output.Append($"Render failed: {message}", OutputLevel.Error);
 					}
 				}
 
@@ -1305,12 +1311,12 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 
 			if (ambient.LastFailure is { } ambientFailure && ambientFailure != lastRenderFailure) {
 				lastRenderFailure = ambientFailure;
-				workbench.Panel.Output.Append($"Ambient background failed: {ambientFailure}");
+				workbench.Panel.Output.Append($"Ambient background failed: {ambientFailure}", OutputLevel.Error);
 			}
 
 			if (device.LastFailure is { } failure && failure != lastRenderFailure) {
 				lastRenderFailure = failure;
-				workbench.Panel.Output.Append($"Direct2D dropped a frame: {failure}");
+				workbench.Panel.Output.Append($"Direct2D dropped a frame: {failure}", OutputLevel.Error);
 			}
 
 			painter.EndFrame();

@@ -196,6 +196,28 @@ public static class WorkbenchCommands
 		});
 
 		Add("breadcrumbs.focusAndSelect", "Focus and Select Breadcrumbs", "View", () => workbench.Group.Breadcrumbs.OpenLast(), "Ctrl+Shift+.");
+		Add("workbench.output.action.clearOutput", "Clear Output", "View", workbench.Panel.ClearOutput);
+		Add("workbench.output.action.toggleAutoScroll", "Toggle Auto Scrolling", "Output", () => workbench.Panel.OutputView.ScrollLocked = !workbench.Panel.OutputView.ScrollLocked);
+		Add("workbench.action.openActiveLogOutputFile", "Open Output in Editor", "Output", () => {
+			string folder = Path.Combine(Path.GetTempPath(), "Forge", "output");
+			string name = string.Join('_', workbench.Panel.ActiveChannel.GetName().Split(Path.GetInvalidFileNameChars()));
+			string target = Path.Combine(folder, $"{name} {DateTime.Now:yyyyMMdd-HHmmss}.log");
+			Directory.CreateDirectory(folder);
+			File.WriteAllText(target, workbench.Panel.ActiveChannel.ReadAll());
+			workbench.OpenFile(target);
+		});
+		Add("workbench.action.saveActiveLogOutputAs", "Save Output As...", "Output", () => {
+			if (FileDialog.SaveFile(context.Window.Handle, workbench.Panel.ActiveChannel.GetName() + ".log") is { } target) File.WriteAllText(target, workbench.Panel.ActiveChannel.ReadAll());
+		});
+		Add("workbench.action.showOutputChannels", "Show Output Channels...", "Output", () => {
+			QuickPickItem[] items = [.. ForgeDllMain.Channels.All().Select(static channel => new QuickPickItem(channel.GetName()))];
+			workbench.QuickInput.Show(new Forge.Commands.ListQuickPick("Select output channel", items, index => {
+				if (index < 0) return;
+
+				workbench.Panel.ActivateChannel(index);
+				workbench.Panel.Show(PanelView.Output);
+			}));
+		});
 		Add("workbench.action.restartExtensionHost", "Restart Extension Host", "Developer", () => workbench.RestartExtensionHost?.Invoke());
 		Add("workbench.action.openProcessExplorer", "Open Process Explorer", "Developer", () => workbench.ProcessExplorer?.Toggle());
 
