@@ -48,6 +48,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 
 	private int Boot(string[] args) {
 		AppIdentity.Apply();
+		Thread.CurrentThread.Priority = ThreadPriority.Highest;
 
 		if (UriLauncher.Find(args) is { } launchUri) {
 			if (UriLauncher.TryForward(launchUri)) return 0;
