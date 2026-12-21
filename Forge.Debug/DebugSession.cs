@@ -232,7 +232,10 @@ public sealed class DebugSession : IDisposable
 					entry["line"]?.GetValue<int>() ?? 0,
 					entry["column"]?.GetValue<int>() ?? 0,
 					entry["presentationHint"]?.GetValue<string>(),
-					entry["instructionPointerReference"]?.GetValue<string>()));
+					entry["instructionPointerReference"]?.GetValue<string>()) {
+					EndLine = entry["endLine"]?.GetValue<int>() ?? 0,
+					EndColumn = entry["endColumn"]?.GetValue<int>() ?? 0,
+				});
 			}
 		}
 

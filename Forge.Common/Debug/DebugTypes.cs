@@ -57,7 +57,12 @@ public sealed record ExceptionBreakpoint(string Filter, string Label, bool Enabl
 public sealed record DebugThread(int Id, string Name, bool Stopped, string? StopReason);
 
 public sealed record DebugStackFrame(int Id, string Name, string? SourcePath, int Line, int Column,
-	string? PresentationHint, string? InstructionReference);
+	string? PresentationHint, string? InstructionReference)
+{
+	public int EndLine { get; init; }
+
+	public int EndColumn { get; init; }
+}
 
 public sealed record DebugScope(string Name, int VariablesReference, bool Expensive,
 	string? PresentationHint);

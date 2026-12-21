@@ -49,6 +49,8 @@ public sealed class ExceptionWidget : Panel
 
 	public bool IsOpen => _info is not null;
 
+	public bool Showing(DebugExceptionInfo info) => ReferenceEquals(_info, info);
+
 	public Action? Closed { get; set; }
 
 	public void Show(DebugExceptionInfo info, string path, int line) {

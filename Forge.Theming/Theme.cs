@@ -31,6 +31,7 @@ public static class Theme
 	public static readonly Color EditorInfoForeground = Color.Parse("#5aa8ff");
 	public static readonly Color EditorHoverBorder = Color.Parse("#263149");
 	public static readonly Color EditorHoverHighlightBackground = Color.Parse("#264f7840");
+	public static readonly Color EditorNullHighlightBackground = Color.Parse("#e5141499");
 	public static readonly Color EditorInlineValuesForeground = Color.Parse("#ffffff80");
 	public static readonly Color EditorInlineValuesBackground = Color.Parse("#ffc80033");
 

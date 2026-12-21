@@ -1875,15 +1875,22 @@ public sealed partial class TextView : ITextView
 
 	public HoverRange? HoverHighlight { get; set; }
 
+	public HoverRange? NullHighlight { get; set; }
+
 	private void DrawHoverHighlight(IPainter painter, int line, float textLeft, float lineTop, float lineHeight) {
-		if (HoverHighlight is not { } range || range.Line != line) return;
+		DrawRangeHighlight(painter, NullHighlight, Theme.EditorNullHighlightBackground, line, textLeft, lineTop, lineHeight);
+		DrawRangeHighlight(painter, HoverHighlight, Theme.EditorHoverHighlightBackground, line, textLeft, lineTop, lineHeight);
+	}
+
+	private void DrawRangeHighlight(IPainter painter, HoverRange? highlight, Color color, int line, float textLeft, float lineTop, float lineHeight) {
+		if (highlight is not { } range || range.Line != line) return;
 
 		TextSpan span = Snapshot.GetLineSpan(line);
 		float cellWidth = painter.GetCode().GetCellWidth();
 		int start = VisualColumnAt(line, Math.Min(span.Start + range.StartColumn, span.End));
 		int end = VisualColumnAt(line, Math.Min(span.Start + range.EndColumn, span.End));
 
-		painter.FillRectangle(textLeft + (start * cellWidth), lineTop, (end - start) * cellWidth, lineHeight, Theme.EditorHoverHighlightBackground);
+		painter.FillRectangle(textLeft + (start * cellWidth), lineTop, (end - start) * cellWidth, lineHeight, color);
 	}
 
 	private float DrawInlineValue(IPainter painter, int line, float textLeft, float lineTop, float lineHeight) {

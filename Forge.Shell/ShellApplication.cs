@@ -956,7 +956,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 		};
 		workbench.FocusEditor = () => root.Editor.RequestFocus();
 
-		DebugStopPresenter stops = new(workbench, context, window.Handle);
+		DebugStopPresenter stops = new(workbench, context, debugger, window.Handle);
 		workbench.DebugStops = stops;
 		workbench.Peek = new PeekPresenter(workbench, context);
 		debugger.RevealSource = reveal => workbench.Post(() => stops.Reveal(reveal));
