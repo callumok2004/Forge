@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 
 namespace Forge.Git;
@@ -8,6 +9,8 @@ public sealed class GitBlame
 
 	private readonly record struct Commit(string Id, string Author, string Email, long Time, string Summary, bool Uncommitted);
 
+	private static readonly ConcurrentDictionary<string, (string? Name, string? Email)> Identities = new(StringComparer.OrdinalIgnoreCase);
+
 	private readonly Commit[] _lines;
 
 	private GitBlame(Commit[] lines) => _lines = lines;
@@ -17,8 +20,7 @@ public sealed class GitBlame
 
 		if (output is null) return null;
 
-		string? name = GitProcess.Run(repositoryRoot, "config", "user.name")?.Trim();
-		string? email = GitProcess.Run(repositoryRoot, "config", "user.email")?.Trim();
+		(string? name, string? email) = Identities.GetOrAdd(repositoryRoot, static root => (GitProcess.Run(root, "config", "user.name")?.Trim(), GitProcess.Run(root, "config", "user.email")?.Trim()));
 		int lineCount = contents.Count('\n') + 1;
 		Commit[] lines = new Commit[lineCount];
 		Dictionary<string, Commit> commits = [];
