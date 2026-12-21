@@ -40,6 +40,29 @@ public sealed class DebugSession : IDisposable
 
 	public int? StoppedThreadId { get; private set; }
 
+	private long _resumedAt;
+
+	public string? StopTiming { get; private set; }
+
+	private Task ResumeAsync(string command, int threadId, CancellationToken cancellationToken) {
+		if (_resumedAt == 0) _resumedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+
+		return SafeAsync(command, new JsonObject { ["threadId"] = threadId }, cancellationToken);
+	}
+
+	private void MeasureStop() {
+		long resumed = _resumedAt;
+		_resumedAt = 0;
+		StopTiming = resumed == 0 || StopReason == "pause" ? null : FormatElapsed(System.Diagnostics.Stopwatch.GetElapsedTime(resumed));
+	}
+
+	public static string FormatElapsed(TimeSpan elapsed) => elapsed.TotalMilliseconds switch {
+		< 1d => "≤1ms elapsed",
+		< 1000d => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"≤{Math.Ceiling(elapsed.TotalMilliseconds):0}ms elapsed"),
+		< 60_000d => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"≤{elapsed.TotalSeconds:0.0}s elapsed"),
+		_ => $"≤{(int)elapsed.TotalMinutes}m {elapsed.Seconds}s elapsed",
+	};
+
 	public string? StopReason { get; private set; }
 
 	public Func<JsonNode?, bool>? InterceptStop { get; set; }
@@ -298,19 +321,19 @@ public sealed class DebugSession : IDisposable
 	}
 
 	public Task ContinueAsync(int threadId, CancellationToken cancellationToken = default) =>
-		SafeAsync("continue", new JsonObject { ["threadId"] = threadId }, cancellationToken);
+		ResumeAsync("continue", threadId, cancellationToken);
 
 	public Task PauseAsync(int threadId, CancellationToken cancellationToken = default) =>
 		SafeAsync("pause", new JsonObject { ["threadId"] = threadId }, cancellationToken);
 
 	public Task NextAsync(int threadId, CancellationToken cancellationToken = default) =>
-		SafeAsync("next", new JsonObject { ["threadId"] = threadId }, cancellationToken);
+		ResumeAsync("next", threadId, cancellationToken);
 
 	public Task StepInAsync(int threadId, CancellationToken cancellationToken = default) =>
-		SafeAsync("stepIn", new JsonObject { ["threadId"] = threadId }, cancellationToken);
+		ResumeAsync("stepIn", threadId, cancellationToken);
 
 	public Task StepOutAsync(int threadId, CancellationToken cancellationToken = default) =>
-		SafeAsync("stepOut", new JsonObject { ["threadId"] = threadId }, cancellationToken);
+		ResumeAsync("stepOut", threadId, cancellationToken);
 
 	public Task StepBackAsync(int threadId, CancellationToken cancellationToken = default) =>
 		SafeAsync("stepBack", new JsonObject { ["threadId"] = threadId }, cancellationToken);
@@ -383,6 +406,7 @@ public sealed class DebugSession : IDisposable
 
 				StoppedThreadId = body?["threadId"]?.GetValue<int>();
 				StopReason = body?["reason"]?.GetValue<string>();
+				MeasureStop();
 				SetState(DebugState.Stopped);
 				_ = RefreshThreadsAsync();
 				Stopped?.Invoke(StoppedThreadId ?? 0, StopReason ?? "pause");

@@ -374,6 +374,8 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			return BreakpointMark.None;
 		};
 
+		workbench.ExecutionTiming = debugger.GetStopTiming;
+
 		workbench.ExecutionLineFor = path => {
 			if (!debugger.IsActive() || debugger.GetState() != DebugState.Stopped) return -1;
 

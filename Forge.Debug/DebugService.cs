@@ -510,6 +510,8 @@ public sealed class DebugService : IDebug, IDisposable
 		lock (_callStack) return [.. _callStack];
 	}
 
+	public string? GetStopTiming() => GetFocusedFrame() is { } frame && IsTopFrame(frame) ? _session?.StopTiming : null;
+
 	public DebugStackFrame? GetFocusedFrame() {
 		lock (_callStack) {
 			foreach (DebugStackFrame frame in _callStack) {

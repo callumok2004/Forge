@@ -212,6 +212,8 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 
 	public Func<string, int>? ExecutionLineFor { get; set; }
 
+	public Func<string?>? ExecutionTiming { get; set; }
+
 
 	public TrailingSpacesExtension? TrailingSpaces { get; set; }
 
@@ -1763,6 +1765,7 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 		group.Lenses.Apply(view, path, Panel.Problems, RepositoryFor(path), false);
 		view.Lightbulb = active && IntelliSense?.Actions.Current is { } bulb ? new TextView.LightbulbMark(bulb.Line, bulb.Column, bulb.InGutter, bulb.AutoFix) : null;
 		view.BreakpointProvider = group.MarkFor;
+		view.ExecutionTiming = ExecutionTiming?.Invoke();
 		view.ExecutionLine = ExecutionLineFor?.Invoke(path ?? string.Empty) ?? -1;
 		view.Scale = _scale;
 		view.ScrollbarOffset = minimapWidth > 0f && !minimapLeft ? minimapWidth + scrollbar : 0f;

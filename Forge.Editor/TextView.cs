@@ -1823,6 +1823,7 @@ public sealed partial class TextView : ITextView
 
 			float hintLeft = folded ? DrawFoldPlaceholder(painter, line, textLeft, lineTop, lineHeight) : DrawInlineValue(painter, line, textLeft, lineTop, lineHeight);
 			float trailing = DrawLineHint(painter, line, hintLeft, textLeft, lineTop);
+			trailing = DrawExecutionTiming(painter, line, trailing, lineTop);
 			trailing = DrawProblemLens(painter, line, trailing, lineTop);
 
 			if (line == caretLine) {
@@ -1968,6 +1969,17 @@ public sealed partial class TextView : ITextView
 		float left = after + (ErrorLensMarginCells * font.GetCellWidth());
 		painter.DrawText(font, lens.Message, left, lineTop + font.GetBaseline(), LensForeground(lens.Severity));
 		return left + font.Measure(lens.Message);
+	}
+
+	public string? ExecutionTiming { get; set; }
+
+	private float DrawExecutionTiming(IPainter painter, int line, float after, float lineTop) {
+		if (line != ExecutionLine || ExecutionTiming is not { } timing) return after;
+
+		ITextFont font = painter.GetCode();
+		float left = after + (LineHintMarginCells * font.GetCellWidth());
+		painter.DrawText(font, timing, left, lineTop + font.GetBaseline(), Theme.EditorForeground.WithAlpha(0.6f));
+		return left + font.Measure(timing);
 	}
 
 	private static float DrawBlame(IPainter painter, string blame, float after, float lineTop) {
