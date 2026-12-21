@@ -38,6 +38,8 @@ public sealed class DotnetSettings
 
 	public bool GroupInFileExplorer { get; private set; } = true;
 
+	public bool HotReload { get; private set; } = true;
+
 	public string StorageDirectory { get; init; } = UserData.Directory;
 
 	public void Read(Settings settings) {
@@ -54,6 +56,7 @@ public sealed class DotnetSettings
 		TabSize = settings.GetInt32("editor.tabSize") ?? TabSize;
 		InsertSpaces = settings.GetBoolean("editor.insertSpaces") ?? InsertSpaces;
 		FormatOnType = settings.GetBoolean("editor.formatOnType") ?? false;
+		HotReload = settings.GetBoolean("dotnet.hotReload.enabled") ?? true;
 		LayoutEnabled = settings.GetBoolean("dotnet.layout.enabled") ?? true;
 		LayoutFieldOffsets = settings.GetBoolean("dotnet.layout.fieldOffsets") ?? true;
 		GroupInFileExplorer = settings.GetBoolean("dotnet.explorer.groupInFileExplorer") ?? true;

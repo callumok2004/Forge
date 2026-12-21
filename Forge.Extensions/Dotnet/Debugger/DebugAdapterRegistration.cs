@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Forge.Debug;
 
 namespace Forge.Extensions.Dotnet.Debugger;
@@ -6,15 +7,15 @@ public static class DebugAdapterRegistration
 {
 	private static readonly (string Type, string Label)[] Types = [("coreclr", ".NET Core"), ("clr", ".NET Framework"), ("dotnet", ".NET")];
 
-	private static readonly Dictionary<string, string> ConsoleDefaults = new() { ["console"] = "internalConsole" };
-
 	private static string Executable => Path.Combine(AppContext.BaseDirectory, "Debugger", "dncdbg", "dncdbg.exe");
 
-	public static void Register() {
+	public static void Register(bool hotReload) {
 		string[] arguments = Arguments();
 
+		Dictionary<string, JsonNode> defaults = new() { ["console"] = "internalConsole", ["hotReload"] = hotReload };
+
 		foreach ((string type, string label) in Types)
-			DebugAdapters.Register(new DebugAdapterDescriptor(type, label, Executable, arguments) { LaunchDefaults = ConsoleDefaults });
+			DebugAdapters.Register(new DebugAdapterDescriptor(type, label, Executable, arguments) { LaunchDefaults = defaults });
 	}
 
 #if FORGE_DEBUG

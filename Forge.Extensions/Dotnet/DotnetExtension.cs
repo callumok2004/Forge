@@ -21,6 +21,7 @@ public sealed class DotnetExtension : ForgeExtension
 	private readonly ProjectContextStatus _contexts;
 	private readonly ServerLifecycle _lifecycle;
 	private readonly JitAsmFeature _asm;
+	private readonly HotReloadFeature _hotReload;
 	private readonly WorkspaceCommands _workspaceCommands;
 	private readonly BuildTasks _build;
 	private readonly SolutionGrouping _grouping;
@@ -37,6 +38,7 @@ public sealed class DotnetExtension : ForgeExtension
 		_lifecycle = new ServerLifecycle(_server, _workspace, diagnostics, _contexts, _workspaceCommands, new CodeActionRunner(_server, _output), _output, _settings);
 		_grouping = new SolutionGrouping(_workspace, _output);
 		_asm = new JitAsmFeature(new JitDisassembler(_settings));
+		_hotReload = new HotReloadFeature(_server, _settings, _output);
 		ProblemMatchers.Register(MsCompileMatcherRun.Name, host => new MsCompileMatcherRun(diagnostics, host));
 		_build = new BuildTasks(_workspace, _output, diagnostics) { Started = () => _server.Workspace.RefreshSourceGenerators(force: false), Finished = () => _server.Workspace.RefreshSourceGenerators(force: false) };
 	}
@@ -54,10 +56,11 @@ public sealed class DotnetExtension : ForgeExtension
 	protected override void Configure(Settings settings) {
 		_server.Settings = settings;
 		_settings.Read(settings);
+		DebugAdapterRegistration.Register(_settings.HotReload);
 	}
 
 	public override void Register(ICommandRegistry commands) {
-		DebugAdapterRegistration.Register();
+		DebugAdapterRegistration.Register(_settings.HotReload);
 
 		commands.Register(new Command("dotnet.build", "Build", ".NET", host => _build.Run(host, "build")));
 		commands.Register(new Command("dotnet.restore", "Restore", ".NET", host => _build.Run(host, "restore")));
@@ -92,6 +95,7 @@ public sealed class DotnetExtension : ForgeExtension
 				if (kind == DocumentEvent.Saved && SolutionGrouping.IsSolutionFile(path)) Reload(host);
 			});
 			_asm.Observe(host);
+			if (context.GetDebug() is { } debug) _hotReload.Observe(host, debug);
 			_contexts.Update(host);
 			_lifecycle.Start(host);
 			host.Refresh();

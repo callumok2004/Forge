@@ -1,10 +1,11 @@
 using System.Diagnostics;
+using System.Text.Json.Nodes;
 
 namespace Forge.Debug;
 
 public sealed record DebugAdapterDescriptor(string Type, string Label, string FileName, IReadOnlyList<string> Arguments)
 {
-	public IReadOnlyDictionary<string, string> LaunchDefaults { get; init; } = new Dictionary<string, string>();
+	public IReadOnlyDictionary<string, JsonNode> LaunchDefaults { get; init; } = new Dictionary<string, JsonNode>();
 
 	public bool Exists => File.Exists(FileName);
 }

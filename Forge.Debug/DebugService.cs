@@ -208,8 +208,8 @@ public sealed class DebugService : IDebug, IDisposable
 		if (noDebug && resolved.Raw is { } raw) raw["noDebug"] = true;
 
 		if (resolved.Raw is { } launch && DebugAdapters.For(resolved.Type) is { } descriptor) {
-			foreach ((string key, string value) in descriptor.LaunchDefaults)
-				if (!launch.ContainsKey(key)) launch[key] = value;
+			foreach ((string key, JsonNode value) in descriptor.LaunchDefaults)
+				if (!launch.ContainsKey(key)) launch[key] = value.DeepClone();
 		}
 
 		DebugSession session = adapter is null ? new($"session-{++_sessionCounter}", resolved, ProcessAdapter.Connect()) : new($"session-{++_sessionCounter}", resolved, adapter);
@@ -368,6 +368,23 @@ public sealed class DebugService : IDebug, IDisposable
 
 	public Task<IReadOnlyList<DebugVariable>> VariablesAsync(string sessionId, int variablesReference) =>
 		Find(sessionId)?.VariablesAsync(variablesReference, HexDisplay) ?? Task.FromResult<IReadOnlyList<DebugVariable>>([]);
+
+	public DebugConfiguration? GetSessionConfiguration(string sessionId) => Find(sessionId)?.Configuration;
+
+	public async Task<string?> ApplyUpdatesAsync(string sessionId, JsonArray updates) {
+		if (Find(sessionId) is not { } session) return "The debug session has ended.";
+
+		try {
+			await session.SendAsync("applyUpdates", new JsonObject { ["updates"] = updates }).ConfigureAwait(false);
+		}
+		catch (Exception exception) when (exception is DapException or OperationCanceledException or IOException) {
+			return exception.Message;
+		}
+
+		if (session.State == DebugState.Stopped && ReferenceEquals(session, _session)) await RefreshCallStackAsync(session, reveal: false).ConfigureAwait(false);
+
+		return null;
+	}
 
 	private async Task StartSessionAsync(DebugSession session) {
 		if (!await session.StartAsync().ConfigureAwait(false)) return;
@@ -637,7 +654,7 @@ public sealed class DebugService : IDebug, IDisposable
 		_ = action(session, thread);
 	}
 
-	private async Task RefreshCallStackAsync(DebugSession session) {
+	private async Task RefreshCallStackAsync(DebugSession session, bool reveal = true) {
 		if (session.StoppedThreadId is not { } thread) return;
 
 		IReadOnlyList<DebugStackFrame> frames = await session.StackTraceAsync(thread, 0, 200).ConfigureAwait(false);
@@ -662,12 +679,17 @@ public sealed class DebugService : IDebug, IDisposable
 
 		FocusedThreadId = thread;
 
+		int focusedIndex = -1;
+
 		lock (_callStack) {
+			if (!reveal) focusedIndex = _callStack.FindIndex(frame => frame.Id == _focusedFrameId);
+
 			_callStack.Clear();
 			_callStack.AddRange(frames);
 		}
 
-		if (frames.Count > 0) {
+		if (!reveal && focusedIndex >= 0 && focusedIndex < frames.Count) _focusedFrameId = frames[focusedIndex].Id;
+		else if (frames.Count > 0) {
 			DebugStackFrame focused = top ?? frames[0];
 			_focusedFrameId = focused.Id;
 
@@ -675,7 +697,7 @@ public sealed class DebugService : IDebug, IDisposable
 
 			if (exception is not null) exception = exception with { StackTrace = StackText(frames) };
 
-			if (focused.SourcePath is { Length: > 0 } path) RevealSource?.Invoke(new DebugReveal(path, focused.Line, focused.Column, focused == frames[0], exception));
+			if (reveal && focused.SourcePath is { Length: > 0 } path) RevealSource?.Invoke(new DebugReveal(path, focused.Line, focused.Column, focused == frames[0], exception));
 		}
 
 		_modelChanged?.Invoke();

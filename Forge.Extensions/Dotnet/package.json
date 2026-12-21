@@ -38,6 +38,11 @@
 					"default": true,
 					"description": "Keep the indentation of comment lines when formatting."
 				},
+				"dotnet.hotReload.enabled": {
+					"type": "boolean",
+					"default": true,
+					"description": "Apply saved C# changes to the running program while debugging."
+				},
 				"dotnet.layout.enabled": {
 					"type": "boolean",
 					"default": true,

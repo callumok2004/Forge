@@ -133,4 +133,8 @@ public interface IDebug
 	Task<DebugVariable?> EvaluateAsync(string sessionId, string expression, string context);
 
 	Task<IReadOnlyList<DebugVariable>> VariablesAsync(string sessionId, int variablesReference);
+
+	DebugConfiguration? GetSessionConfiguration(string sessionId);
+
+	Task<string?> ApplyUpdatesAsync(string sessionId, System.Text.Json.Nodes.JsonArray updates);
 }
