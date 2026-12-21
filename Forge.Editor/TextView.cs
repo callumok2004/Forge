@@ -1588,7 +1588,9 @@ public sealed class TextView : ITextView
 		float viewportWidth, float viewportHeight) {
 		PixelRect viewport = PixelRect.Around(viewportX, viewportY, viewportWidth, viewportHeight);
 
-		if (!_rendered ||
+		Occurrences.Update(Snapshot, Selection, FindSettings, RevealedQuery);
+
+		if (!_rendered || _renderedOccurrences != Occurrences.Generation ||
 			_renderedX != viewportX || _renderedY != viewportY ||
 			_renderedWidth != viewportWidth || _renderedHeight != viewportHeight ||
 			_renderedScrollX != ScrollX || _renderedScrollY != ScrollY) return viewport;
@@ -1628,6 +1630,7 @@ public sealed class TextView : ITextView
 		TextSpan selection = Selection;
 
 		_rendered = true;
+		_renderedOccurrences = Occurrences.Generation;
 		_renderedX = x;
 		_renderedY = y;
 		_renderedWidth = width;
@@ -1723,6 +1726,7 @@ public sealed class TextView : ITextView
 
 		int caretLine = CaretLine;
 		TextSpan selection = Selection;
+		Occurrences.Update(Snapshot, selection, FindSettings, RevealedQuery);
 
 		painter.PushClip(x, y, width, height);
 		CaretMarker = null;
@@ -1761,6 +1765,8 @@ public sealed class TextView : ITextView
 			if (marked) DrawDiffChars(painter, line, textLeft, lineTop, lineHeight);
 
 			if (FindMatches is { Count: > 0 } || FindScope is not null) DrawFindMatches(painter, line, textLeft, lineTop, lineHeight);
+
+			if (Occurrences.IsActive) DrawOccurrences(painter, line, selection, textLeft, lineTop, lineHeight);
 
 			if (HasSelection) DrawSelection(painter, line, selection, textLeft, lineTop, lineHeight);
 
@@ -2263,6 +2269,41 @@ public sealed class TextView : ITextView
 
 	public int CurrentFindMatch { get; set; } = -1;
 
+	public FindOptions FindSettings { get; set; }
+
+	public string? RevealedQuery { get; set; }
+
+	public SelectionHighlight Occurrences { get; } = new();
+
+	private int _renderedOccurrences;
+
+	private void DrawOccurrences(IPainter painter, int line, TextSpan selection, float textLeft, float lineTop, float lineHeight) {
+		TextSpan span = Snapshot.GetLineSpanWithTerminator(line);
+		IReadOnlyList<FindMatch> matches = Occurrences.Matches;
+
+		for (int i = FirstMatch(matches, span.Start); i < matches.Count && matches[i].Start < span.End; i++) {
+			int end = matches[i].Start + matches[i].Length;
+
+			if (matches[i].Start < selection.End && end > selection.Start) continue;
+
+			FillColumns(painter, line, matches[i].Start, end, textLeft, lineTop, lineHeight, Theme.WordHighlightTextBackground);
+		}
+	}
+
+	private static int FirstMatch(IReadOnlyList<FindMatch> matches, int offset) {
+		int low = 0;
+		int high = matches.Count;
+
+		while (low < high) {
+			int mid = (low + high) >>> 1;
+
+			if (matches[mid].Start + matches[mid].Length <= offset) low = mid + 1;
+			else high = mid;
+		}
+
+		return low;
+	}
+
 	public (int Start, int End)? FindScope { get; set; }
 
 	private void FillColumns(IPainter painter, int line, int from, int to, float textLeft, float lineTop, float lineHeight, Color color) {
@@ -2286,17 +2327,7 @@ public sealed class TextView : ITextView
 
 		if (FindMatches is not { Count: > 0 } matches) return;
 
-		int low = 0;
-		int high = matches.Count;
-
-		while (low < high) {
-			int mid = (low + high) >>> 1;
-
-			if (matches[mid].Start + matches[mid].Length <= span.Start) low = mid + 1;
-			else high = mid;
-		}
-
-		for (int i = low; i < matches.Count && matches[i].Start < span.End; i++) {
+		for (int i = FirstMatch(matches, span.Start); i < matches.Count && matches[i].Start < span.End; i++) {
 			FindMatch match = matches[i];
 			FillColumns(painter, line, match.Start, match.Start + match.Length, textLeft, lineTop, lineHeight, i == CurrentFindMatch ? Theme.FindMatchBackground : Theme.FindMatchHighlightBackground);
 		}

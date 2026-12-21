@@ -88,7 +88,7 @@ public sealed class FindWidget : Panel
 
 	public ReadOnlySpan<char> Query => _find.Text;
 
-	private FindOptions Options => new(_matchCase.Checked, _wholeWord.Checked, _regex.Checked);
+	public FindOptions Options => new(_matchCase.Checked, _wholeWord.Checked, _regex.Checked);
 
 	private (int Start, int End)? _scope;
 

@@ -1694,6 +1694,11 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 
 		PublishActiveDocument();
 
+		if (ActiveView is { } editing) {
+			editing.FindSettings = Find.Options;
+			editing.RevealedQuery = Find.IsOpen && !Find.Query.IsEmpty ? Find.Query.ToString() : null;
+		}
+
 		IntelliSense?.Tick();
 		History.Observe();
 

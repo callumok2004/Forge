@@ -32,6 +32,12 @@ public sealed class Settings
 
 	public float UiFontSize { get; private set; } = 13f;
 
+	public bool SelectionHighlight { get; private set; } = true;
+
+	public bool SelectionHighlightMultiline { get; private set; }
+
+	public int SelectionHighlightMaxLength { get; private set; } = 200;
+
 	public bool MinimapEnabled { get; private set; } = true;
 
 	public string MinimapAutohide { get; private set; } = "none";
@@ -275,6 +281,9 @@ public sealed class Settings
 
 		EditorFontFamily = FontStack(root, "editor.fontFamily", defaults.EditorFontFamily);
 		UiFontFamily = FontStack(root, "window.uiFontFamily", defaults.UiFontFamily);
+		SelectionHighlight = Boolean(root, "editor.selectionHighlight", defaults.SelectionHighlight);
+		SelectionHighlightMultiline = Boolean(root, "editor.selectionHighlightMultiline", defaults.SelectionHighlightMultiline);
+		SelectionHighlightMaxLength = Math.Max(0, (int)Number(root, "editor.selectionHighlightMaxLength", defaults.SelectionHighlightMaxLength));
 		MinimapEnabled = Boolean(root, "editor.minimap.enabled", defaults.MinimapEnabled);
 		MinimapAutohide = Choice(root, "editor.minimap.autohide", defaults.MinimapAutohide, "none", "mouseover", "scroll");
 		MinimapSize = Choice(root, "editor.minimap.size", defaults.MinimapSize, "proportional", "fill", "fit");

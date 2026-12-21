@@ -91,6 +91,8 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 		using Image appIcon = new(device,
 			Path.Combine(AppContext.BaseDirectory, "Assets", "forge-icon.bgra"));
 
+		ApplySelectionHighlight(settings);
+
 		Forge.Extensions.Host.BuiltInContributions.RegisterGrammars();
 
 		using Workbench workbench = new(scale) {
@@ -694,6 +696,12 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 	}
 
 
+	private static void ApplySelectionHighlight(Settings settings) {
+		SelectionHighlight.Enabled = settings.SelectionHighlight;
+		SelectionHighlight.Multiline = settings.SelectionHighlightMultiline;
+		SelectionHighlight.MaxLength = settings.SelectionHighlightMaxLength;
+	}
+
 	private static MinimapSettings MinimapSettingsFrom(Settings settings) => new() {
 		Enabled = settings.MinimapEnabled,
 		Autohide = settings.MinimapAutohide,
@@ -820,6 +828,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			}
 
 			workbench.ShowMinimap = settings.MinimapEnabled;
+			ApplySelectionHighlight(settings);
 			workbench.Minimap.Settings = MinimapSettingsFrom(settings);
 			workbench.Panel.DefaultProfile = settings.DefaultTerminalProfile;
 			workbench.IntelliSense.Suggest.DetailsVisible = settings.SuggestDetailsVisible;
