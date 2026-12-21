@@ -1,3 +1,4 @@
+using Forge.Core;
 using Forge.Common.Editor;
 using Forge.Common.Commands;
 using Forge.Common.Render;
@@ -49,7 +50,7 @@ public sealed class CommandHost(Workbench workbench, Action refresh) : ICommandH
 
 	public bool EditActiveDocument(Func<string, string?> transform) => workbench.EditActiveDocument(transform);
 
-	public string? GetDocumentText(string path) => workbench.IndexOf(path) is >= 0 and int index ? workbench.Documents[index].Buffer.GetText() : null;
+	public string? GetDocumentText(string path) => workbench.FindDocument(PathKey.Normalize(path))?.Buffer.GetText();
 
 	public Task<bool> ApplyWorkspaceEditAsync(WorkspaceEdit edit) {
 		TaskCompletionSource<bool> applied = new(TaskCreationOptions.RunContinuationsAsynchronously);

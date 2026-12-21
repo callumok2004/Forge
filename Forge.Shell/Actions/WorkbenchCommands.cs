@@ -55,6 +55,29 @@ public static class WorkbenchCommands
 		}
 
 		Add("workbench.action.lastEditorInGroup", "Open Last Editor in Group", "View", () => workbench.Activate(workbench.Documents.Count - 1), "Alt+0");
+		Add("workbench.action.splitEditor", "Split Editor", "View", () => workbench.SplitEditor(SplitDirection.Right), "Ctrl+\\");
+		Add("workbench.action.splitEditorOrthogonal", "Split Editor Orthogonal", "View", () => workbench.SplitEditor(SplitDirection.Down), "Ctrl+K Ctrl+\\");
+
+		foreach ((SplitDirection direction, string name, string place) in new[] { (SplitDirection.Left, "Left", "Left"), (SplitDirection.Right, "Right", "Right"), (SplitDirection.Up, "Up", "Above"), (SplitDirection.Down, "Down", "Below") }) {
+			Add("workbench.action.splitEditor" + name, "Split Editor " + name, "View", () => workbench.SplitEditor(direction));
+			Add($"workbench.action.focus{place}Group", $"Focus {place} Editor Group", "View", () => workbench.FocusNeighbour(direction), "Ctrl+K Ctrl+" + name);
+			Add("workbench.action.moveActiveEditorGroup" + name, "Move Editor Group " + name, "View", () => workbench.MoveActiveGroup(direction), "Ctrl+K " + name);
+		}
+
+		string[] ordinals = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth"];
+
+		for (int i = 0; i < ordinals.Length; i++) {
+			int index = i;
+			Add($"workbench.action.focus{ordinals[i]}EditorGroup", $"Focus {ordinals[i]} Editor Group", "View", () => workbench.FocusGroup(index), $"Ctrl+{i + 1}");
+		}
+
+		Add("workbench.action.moveEditorToNextGroup", "Move Editor into Next Group", "View", () => workbench.MoveActiveEditor(1), "Ctrl+Alt+Right");
+		Add("workbench.action.moveEditorToPreviousGroup", "Move Editor into Previous Group", "View", () => workbench.MoveActiveEditor(-1), "Ctrl+Alt+Left");
+		Add("workbench.action.moveEditorLeftInGroup", "Move Editor Left", "View", () => workbench.MoveTab(workbench.Group, workbench.ActiveIndex, workbench.ActiveIndex - 1), "Ctrl+Shift+PageUp");
+		Add("workbench.action.moveEditorRightInGroup", "Move Editor Right", "View", () => workbench.MoveTab(workbench.Group, workbench.ActiveIndex, workbench.ActiveIndex + 1), "Ctrl+Shift+PageDown");
+		Add("workbench.action.closeEditorsInGroup", "Close All Editors in Group", "View", workbench.CloseGroup, "Ctrl+K W");
+		Add("workbench.action.evenEditorWidths", "Reset Editor Group Sizes", "View", workbench.Grid.Even);
+		Add("workbench.action.toggleMaximizeEditorGroup", "Toggle Maximize Editor Group", "View", workbench.ToggleMaximizedGroup, "Ctrl+K Ctrl+M");
 		Add("workbench.action.files.saveAll", "Save All", "File", workbench.SaveAll, "Ctrl+K S");
 		Add("workbench.action.files.revert", "Revert File", "File", workbench.RevertActive);
 		ExplorerView explorer = workbench.Sidebar.Explorer;
@@ -62,6 +85,7 @@ public static class WorkbenchCommands
 
 		Add("explorer.newFile", "New File...", "File", explorer.NewFile);
 		Add("explorer.newFolder", "New Folder...", "File", explorer.NewFolder);
+		Add("explorer.openToSide", "Open to the Side", "File", explorer.OpenToSide, "Ctrl+Enter", ExplorerFocused);
 		Add("revealFileInOS", "Reveal in File Explorer", "File", explorer.RevealInOS, "Shift+Alt+R", ExplorerFocused);
 		Add("openInIntegratedTerminal", "Open in Integrated Terminal", "File", explorer.OpenInTerminal);
 		Add("selectForCompare", "Select for Compare", "File", explorer.SelectForCompare);

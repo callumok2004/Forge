@@ -22,7 +22,7 @@ public sealed class DebugStopPresenter(Workbench workbench, ShellContext context
 
 		view.PushUndoStop();
 		view.MoveTo(Math.Clamp(span.Start + Math.Max(0, reveal.Column - 1), span.Start, span.End), extend: false);
-		view.RevealLineInCenterIfOutsideViewport(line, context.Painter.GetCode().GetLineHeight(), workbench.EditorHeight(context.Device.Height));
+		view.RevealLineInCenterIfOutsideViewport(line, context.Painter.GetCode().GetLineHeight(), workbench.EditorHeight);
 
 		if (Settings.Current.GetBoolean("debug.focusEditorOnBreak") ?? true) workbench.FocusEditor?.Invoke();
 

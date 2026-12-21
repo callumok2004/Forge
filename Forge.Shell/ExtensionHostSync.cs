@@ -47,11 +47,7 @@ public sealed class ExtensionHostSync
 	}
 
 	public void Start() {
-		foreach (Document document in _workbench.Documents) {
-			if (_workbench.IsPaneAt(_workbench.IndexOf(document))) continue;
-
-			Track(document);
-		}
+		foreach (Document document in _workbench.AllDocuments) Track(document);
 
 		_stateSignature = 0;
 		Tick();
@@ -216,7 +212,7 @@ public sealed class ExtensionHostSync
 		if (Scheme(uri) == "file") {
 			string path = FsPath(uri);
 
-			foreach (Document document in _workbench.Documents) {
+			foreach (Document document in _workbench.AllDocuments) {
 				if (string.Equals(document.Path, path, StringComparison.OrdinalIgnoreCase)) return document;
 			}
 
@@ -290,7 +286,13 @@ public sealed class ExtensionHostSync
 		TextView? view = _workbench.ActiveView;
 		HashCode hash = new();
 		hash.Add(_workbench.ActiveIndex);
-		hash.Add(_workbench.Documents.Count);
+		hash.Add(_workbench.Groups.Count);
+		hash.Add(_workbench.Group);
+
+		foreach (EditorGroup group in _workbench.Groups) {
+			hash.Add(group.Documents.Count);
+			hash.Add(group.ActiveIndex);
+		}
 
 		if (view is not null) {
 			hash.Add(view.CaretOffset);
@@ -298,7 +300,7 @@ public sealed class ExtensionHostSync
 			hash.Add((int)view.ScrollY);
 		}
 
-		foreach (Document document in _workbench.Documents) hash.Add(document.IsDirty());
+		foreach (Document document in _workbench.AllDocuments) hash.Add(document.IsDirty());
 
 		int signature = hash.ToHashCode();
 
@@ -309,43 +311,54 @@ public sealed class ExtensionHostSync
 	}
 
 	private JsonObject BuildState() {
-		JsonArray tabs = [];
 		JsonArray visible = [];
+		JsonArray groups = [];
 		JsonObject? active = null;
+		int column = 0;
 
-		for (int i = 0; i < _workbench.Documents.Count; i++) {
-			Document document = _workbench.Documents[i];
-			bool isActive = i == _workbench.ActiveIndex;
-			object owner = _workbench.FindPaneAt(i) is { } pane ? pane : document;
+		foreach (EditorGroup group in _workbench.Grid.Items) groups.Add(GroupState(group, ++column, visible, ref active));
+
+		return new JsonObject {
+			["activeTextEditor"] = active,
+			["visibleTextEditors"] = visible,
+			["tabGroups"] = groups,
+			["shell"] = Environment.GetEnvironmentVariable("ComSpec"),
+		};
+	}
+
+	private JsonObject GroupState(EditorGroup group, int column, JsonArray visible, ref JsonObject? active) {
+		JsonArray tabs = [];
+
+		for (int i = 0; i < group.Documents.Count; i++) {
+			Document document = group.Documents[i];
+			bool isActive = i == group.ActiveIndex;
+			object owner = group.Panes[i] is { } pane ? pane : group.Views[i];
 			JsonObject tab = new() {
 				["id"] = TabId(owner),
-				["label"] = _workbench.FindPaneAt(i)?.Title ?? document.Name,
+				["label"] = group.Panes[i]?.Title ?? document.Name,
 				["isActive"] = isActive,
 				["isDirty"] = document.IsDirty(),
 				["isPinned"] = false,
 				["isPreview"] = false,
 			};
 
-			if (_workbench.FindPaneAt(i) is null && UriOf(document) is { } uri) {
+			if (group.Panes[i] is null && UriOf(document) is { } uri) {
 				tab["input"] = document.DiffOriginalUri is { } original && _virtualUris.TryGetValue(original, out JsonObject? originalUri)
 					? new JsonObject { ["kind"] = "diff", ["original"] = originalUri.DeepClone(), ["modified"] = uri.DeepClone() }
 					: new JsonObject { ["kind"] = "text", ["uri"] = uri.DeepClone() };
 
 				if (isActive) {
-					active = EditorState(document, _workbench.ViewAt(i), uri);
-					visible.Add(active.DeepClone());
+					JsonObject state = EditorState(document, group.Views[i], uri, column);
+					visible.Add(state.DeepClone());
+
+					if (group.IsActive) active = state;
 				}
 			}
 
 			tabs.Add(tab);
 		}
 
-		return new JsonObject {
-			["activeTextEditor"] = active,
-			["visibleTextEditors"] = visible,
-			["tabGroups"] = new JsonArray { new JsonObject { ["viewColumn"] = 1, ["isActive"] = true, ["tabs"] = tabs } },
-			["shell"] = Environment.GetEnvironmentVariable("ComSpec"),
-		};
+		return new JsonObject { ["viewColumn"] = column, ["isActive"] = group.IsActive, ["tabs"] = tabs };
 	}
 
 	private string TabId(object owner) => _tabIds.GetValue(owner, _ => $"tab-{++_nextTabId}");
@@ -355,7 +368,7 @@ public sealed class ExtensionHostSync
 		return new JsonObject { ["line"] = line, ["character"] = offset - snapshot.GetLineSpan(line).Start };
 	}
 
-	private static JsonObject EditorState(Document document, TextView view, JsonObject uri) {
+	private static JsonObject EditorState(Document document, TextView view, JsonObject uri, int column) {
 		TextSnapshot snapshot = view.Snapshot;
 		int first = Math.Clamp(view.FirstVisibleLine, 0, Math.Max(0, snapshot.LineCount - 1));
 		int last = Math.Clamp(view.LastVisibleLine, first, Math.Max(0, snapshot.LineCount - 1));
@@ -364,7 +377,7 @@ public sealed class ExtensionHostSync
 			["document"] = new JsonObject { ["uri"] = uri.DeepClone(), ["languageId"] = LanguageOf(document) },
 			["selections"] = new JsonArray { new JsonObject { ["anchor"] = Point(snapshot, view.SelectionAnchor), ["active"] = Point(snapshot, view.CaretOffset) } },
 			["visibleRanges"] = new JsonArray { new JsonObject { ["start"] = new JsonObject { ["line"] = first, ["character"] = 0 }, ["end"] = new JsonObject { ["line"] = last, ["character"] = 0 } } },
-			["viewColumn"] = 1,
+			["viewColumn"] = column,
 			["tabSize"] = view.TabWidth,
 		};
 	}
@@ -529,10 +542,12 @@ public sealed class ExtensionHostSync
 			if (id?.GetValue<string>() is { } value) wanted.Add(value);
 		}
 
-		for (int i = _workbench.Documents.Count - 1; i >= 0; i--) {
-			object owner = _workbench.FindPaneAt(i) is { } pane ? pane : _workbench.Documents[i];
+		foreach (EditorGroup group in _workbench.Groups.ToArray()) {
+			for (int i = group.Documents.Count - 1; i >= 0; i--) {
+				object owner = group.Panes[i] is { } pane ? pane : group.Views[i];
 
-			if (_tabIds.TryGetValue(owner, out string? id) && wanted.Contains(id)) _workbench.Close(i);
+				if (_tabIds.TryGetValue(owner, out string? id) && wanted.Contains(id)) _workbench.Close(group, i);
+			}
 		}
 
 		_stateSignature = 0;
@@ -614,8 +629,7 @@ public sealed class ExtensionHostSync
 				break;
 
 			case "editor/setSelection":
-				if (FindDocument(parameters?["uri"]) is { } selected && _workbench.IndexOf(selected) is >= 0 and int selectedIndex && parameters?["selections"] is JsonArray { Count: > 0 } selections) {
-					TextView view = _workbench.ViewAt(selectedIndex);
+				if (FindDocument(parameters?["uri"]) is { } selected && _workbench.ViewsOf(selected).FirstOrDefault() is { } view && parameters?["selections"] is JsonArray { Count: > 0 } selections) {
 					view.MoveTo(OffsetOf(view.Snapshot, selections[0]?["anchor"] ?? selections[0]?["start"]), extend: false);
 					view.MoveTo(OffsetOf(view.Snapshot, selections[0]?["active"] ?? selections[0]?["end"]), extend: true);
 				}
@@ -623,9 +637,9 @@ public sealed class ExtensionHostSync
 				break;
 
 			case "editor/reveal":
-				if (FindDocument(parameters?["uri"]) is { } revealed && _workbench.IndexOf(revealed) is >= 0 and int revealIndex) {
-					TextView view = _workbench.ViewAt(revealIndex);
-					view.MoveTo(OffsetOf(view.Snapshot, parameters?["range"]?["start"]), extend: false);
+				if (FindDocument(parameters?["uri"]) is { } revealed && _workbench.ViewsOf(revealed).FirstOrDefault() is { } revealing) {
+					_workbench.ActivateGroup(_workbench.GroupOf(revealed)!);
+					revealing.MoveTo(OffsetOf(revealing.Snapshot, parameters?["range"]?["start"]), extend: false);
 					(_workbench.RevealCaretCentered ?? _workbench.RevealCaret)?.Invoke();
 				}
 

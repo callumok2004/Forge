@@ -52,6 +52,8 @@ public sealed class WorkspaceMemory
 
 	public Dictionary<string, EditorViewState> ViewStates { get; set; } = [];
 
+	public EditorGridState? EditorGrid { get; set; }
+
 	public List<string> QuickOpenHistory { get; set; } = [];
 
 	public List<string> CollapsedSections { get; set; } = [];
@@ -112,4 +114,19 @@ public sealed record ViewPaneState(float Weight, bool Collapsed, bool? Hidden = 
 [JsonSerializable(typeof(WorkspaceMemory))]
 internal partial class WorkspaceMemoryContext : JsonSerializerContext
 {
+}
+
+public sealed class EditorGridState
+{
+	public bool Row { get; set; }
+
+	public float Weight { get; set; } = 1f;
+
+	public List<EditorGridState> Children { get; set; } = [];
+
+	public List<string> Files { get; set; } = [];
+
+	public string? Active { get; set; }
+
+	public bool Focused { get; set; }
 }

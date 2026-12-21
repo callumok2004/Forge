@@ -41,6 +41,13 @@ public sealed partial class EditorLenses
 	[GeneratedRegex(@"[\n\r\t]+")]
 	private static partial Regex Linebreaks();
 
+	public void Release() {
+		if (_buffer is not null) _buffer.Changed -= OnChanged;
+
+		_buffer = null;
+		_timer?.Dispose();
+	}
+
 	public void Apply(TextView view, string? path, IReadOnlyList<Problem> problems, IGitRepository? repository, bool diff) {
 		if (!ReferenceEquals(view.Buffer, _buffer)) {
 			if (_buffer is not null) _buffer.Changed -= OnChanged;

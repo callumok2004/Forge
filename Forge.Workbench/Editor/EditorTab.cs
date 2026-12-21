@@ -30,7 +30,6 @@ public sealed class EditorTab : Button
 		Dock = DockType.Left;
 		Padding = new Thickness(PaddingLeft + Metrics.IconSize + LabelGap, 0f, PaddingRight, 0f);
 		Foreground = Theme.TabInactiveForeground;
-		Action = () => strip.Activated?.Invoke(Index);
 		_strip = strip;
 	}
 
@@ -86,6 +85,15 @@ public sealed class EditorTab : Button
 			return true;
 		}
 
+		if (button == MouseButton.Left) {
+			_leftPressed = true;
+			_pressX = x;
+			_pressY = y;
+			Ui?.SetMouseCapture(this);
+			_strip.Activated?.Invoke(Index);
+			return true;
+		}
+
 		if (button != MouseButton.Middle) return base.OnMousePressed(button, x, y);
 
 		_middlePressed = true;
@@ -93,7 +101,41 @@ public sealed class EditorTab : Button
 		return true;
 	}
 
+	private const float DragThreshold = 4f;
+
+	private bool _leftPressed;
+	private bool _dragging;
+	private float _pressX;
+	private float _pressY;
+
+	public override void OnCursorMoved(float x, float y) {
+		if (!_leftPressed) return;
+
+		float threshold = DragThreshold * Scale;
+
+		if (!_dragging && MathF.Abs(x - _pressX) < threshold && MathF.Abs(y - _pressY) < threshold) return;
+
+		_dragging = true;
+		_strip.DragMoved?.Invoke(Index, ScreenX + x, ScreenY + y);
+	}
+
+	public override void OnMouseCaptureLost() {
+		if (_dragging) _strip.DragCancelled?.Invoke();
+
+		_leftPressed = _dragging = _middlePressed = false;
+	}
+
 	public override bool OnMouseReleased(MouseButton button, float x, float y) {
+		if (button == MouseButton.Left && _leftPressed) {
+			bool dropped = _dragging;
+			_leftPressed = _dragging = false;
+			Ui?.SetMouseCapture(null);
+
+			if (dropped) _strip.Dropped?.Invoke();
+
+			return true;
+		}
+
 		if (button != MouseButton.Middle || !_middlePressed) return base.OnMouseReleased(button, x, y);
 
 		_middlePressed = false;
@@ -114,7 +156,7 @@ public sealed class EditorTab : Button
 		Repaint();
 	}
 
-	private Color LabelColor => Selected ? Theme.TabActiveForeground : IsCursorOver ? Theme.TabHoverForeground : Theme.TabInactiveForeground;
+	private Color LabelColor => Selected ? _strip.Focused ? Theme.TabActiveForeground : Theme.TabUnfocusedActiveForeground : IsCursorOver ? Theme.TabHoverForeground : _strip.Focused ? Theme.TabInactiveForeground : Theme.TabUnfocusedInactiveForeground;
 
 	public override void PaintBackground(IPainter painter) {
 		float scale = Scale;

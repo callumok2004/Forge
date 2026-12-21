@@ -24,12 +24,13 @@ using Forge.Workspace;
 
 namespace Forge.Shell;
 
-public sealed class Workbench(float scale) : IEditorHost, IDisposable
+public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 {
-	private readonly List<Document> _documents = [];
-	private readonly List<TextView> _views = [];
-	private readonly List<EditorPane?> _panes = [];
-	private readonly Minimap _minimap = new();
+	private List<Document> _documents => Group.Documents;
+
+	private List<TextView> _views => Group.Views;
+
+	private List<EditorPane?> _panes => Group.Panes;
 
 	private const int LargeDocumentChars = 4 * 1024 * 1024;
 
@@ -45,10 +46,6 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	public ActivityBar ActivityBar { get; } = new();
 
 	public Sidebar Sidebar { get; } = new();
-
-	public TabStrip Tabs { get; } = new();
-
-	public Breadcrumbs Breadcrumbs { get; } = new();
 
 	public StatusBar StatusBar { get; } = new();
 
@@ -78,32 +75,36 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 
 	public IReadOnlyList<Document> Documents => _documents;
 
-	public int ActiveIndex { get; private set; } = -1;
+	public int ActiveIndex {
+		get => Group.ActiveIndex;
+		private set => Group.ActiveIndex = value;
+	}
 
-	public Document? ActiveDocument => ActiveIndex >= 0 && _panes[ActiveIndex] is null ? _documents[ActiveIndex] : null;
+	public Document? ActiveDocument => Group.ActiveDocument;
 
-	public TextView? ActiveView => ActiveIndex >= 0 && _panes[ActiveIndex] is null ? _views[ActiveIndex] : null;
+	public TextView? ActiveView => Group.ActiveView;
 
-	public EditorPane? ActivePane => ActiveIndex >= 0 ? _panes[ActiveIndex] : null;
-
-	public Codicon? PaneIcon(int index) => _panes[index]?.Icon;
+	public EditorPane? ActivePane => Group.ActivePane;
 
 	public EditorPane? FindPaneAt(int index) => (uint)index < (uint)_panes.Count ? _panes[index] : null;
 
 	public EditorPane? FindPane(string id) {
-		foreach (EditorPane? pane in _panes) {
-			if (pane is not null && pane.Id == id) return pane;
-		}
+		foreach (EditorGroup group in Groups)
+			foreach (EditorPane? pane in group.Panes)
+				if (pane is not null && pane.Id == id) return pane;
 
 		return null;
 	}
 
 	public void OpenPane(EditorPane pane) {
-		for (int i = 0; i < _panes.Count; i++) {
-			if (_panes[i] is { } existing && existing.Id == pane.Id) {
-				Activate(i);
-				return;
-			}
+		foreach (EditorGroup group in Groups) {
+			int existing = group.Panes.FindIndex(candidate => candidate?.Id == pane.Id);
+
+			if (existing < 0) continue;
+
+			ActivateGroup(group);
+			Activate(existing);
+			return;
 		}
 
 		_documents.Add(Document.Untitled(pane.Title, string.Empty));
@@ -114,11 +115,13 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	}
 
 	public void ClosePane(string id) {
-		for (int i = 0; i < _panes.Count; i++) {
-			if (_panes[i]?.Id == id) {
-				Close(i);
-				return;
-			}
+		foreach (EditorGroup group in Groups) {
+			int index = group.Panes.FindIndex(pane => pane?.Id == id);
+
+			if (index < 0) continue;
+
+			Close(group, index);
+			return;
 		}
 	}
 
@@ -186,15 +189,13 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	public ExtensionHostSync? ExtensionSync { get; set; }
 
 	public void SyncEditorActions() {
-		if (VSCode is not { } bridge) return;
-
 		List<(string Command, string Title, Codicon Icon)> actions = [];
 
-		foreach (VSCodeBridge.EditorAction action in bridge.EditorTitleActions) {
+		foreach (VSCodeBridge.EditorAction action in VSCode?.EditorTitleActions ?? []) {
 			actions.Add((action.Command, action.Title, action.Icon is { } icon && Forge.UI.Controls.Label.TryParseIcon(icon, out Codicon parsed) ? parsed : Codicon.Run));
 		}
 
-		Tabs.SetActions(actions);
+		foreach (EditorGroup group in Groups) group.Tabs.SetActions([.. actions, (SplitCommand, "Split Editor Right (Ctrl+\\)", Codicon.SplitHorizontal)]);
 	}
 
 	public Action<string>? CommandInvoked;
@@ -205,14 +206,10 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	}
 
 
-	public Func<int, BreakpointMark>? BreakpointMarkFor { get; set; }
+	public Func<string, int, BreakpointMark>? BreakpointMarkFor { get; set; }
 
 	public Func<string, int>? ExecutionLineFor { get; set; }
 
-
-	public EditorDecorations Decorations { get; } = new();
-
-	public EditorLenses Lenses { get; } = new();
 
 	public TrailingSpacesExtension? TrailingSpaces { get; set; }
 
@@ -221,7 +218,7 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	private Action<DocumentEvent, string, string?>[] _documentObservers = [];
 
 	public void ObserveDocuments(Action<DocumentEvent, string, string?> observer) => Post(() => {
-		foreach (Document document in _documents) {
+		foreach (Document document in AllDocuments) {
 			if (document.Path is { } path && _publishedVersions.ContainsKey(path)) observer(DocumentEvent.Opened, path, document.Buffer.GetText());
 		}
 
@@ -272,28 +269,28 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 		PublishDocument(DocumentEvent.Opened, path, document.Buffer.GetText());
 	}
 
-	public GitDiff Diff { get; } = new();
-
 	public void RefreshDiff(Action refreshed) {
-		if (ActiveDocument?.Path is not { } path || RepositoryFor(path) is not { } repository) {
-			Diff.Clear();
-			return;
-		}
+		foreach (EditorGroup group in Groups) {
+			if (group.ActiveFilePath is not { } path || RepositoryFor(path) is not { } repository) {
+				group.Diff.Clear();
+				continue;
+			}
 
-		ThreadPool.UnsafeQueueUserWorkItem(_ => {
-			Diff.Refresh(repository, path);
-			refreshed();
-		}, null);
+			ThreadPool.UnsafeQueueUserWorkItem(_ => {
+				group.Diff.Refresh(repository, path);
+				refreshed();
+			}, null);
+		}
 	}
 
 	public void RefreshGitDiffs(Action refreshed) {
 		List<(Document Document, DiffEditor Diff, string Root, string OriginalSpec, string? ModifiedSpec)> targets = [];
 
-		for (int i = 0; i < _documents.Count; i++) {
-			if (_panes[i] is not null || !_diffEditors.TryGetValue(_views[i], out DiffEditor? diff) || _documents[i].DiffOriginalUri is not { } original || GitSpec(original) is not { } originalSpec) continue;
+		foreach ((TextView view, DiffEditor diff) in _diffEditors) {
+			if (DocumentOf(view) is not { DiffOriginalUri: { } original } shown || GitSpec(original) is not { } originalSpec) continue;
 
-			string? modifiedSpec = _documents[i].VirtualUri is { } uri && GitSpec(uri) is { } spec ? spec.Spec : null;
-			targets.Add((_documents[i], diff, originalSpec.Root, originalSpec.Spec, modifiedSpec));
+			string? modifiedSpec = shown.VirtualUri is { } uri && GitSpec(uri) is { } spec ? spec.Spec : null;
+			targets.Add((shown, diff, originalSpec.Root, originalSpec.Spec, modifiedSpec));
 		}
 
 		if (targets.Count == 0) return;
@@ -305,7 +302,7 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 
 			Post(() => {
 				foreach ((Document document, DiffEditor diff, string original, string? modified) in texts) {
-					if (!_documents.Contains(document)) continue;
+					if (!IsOpen(document)) continue;
 
 					if (!string.Equals(diff.Original.Buffer.GetText(), original, StringComparison.Ordinal)) diff.ReplaceOriginal(original);
 
@@ -379,7 +376,7 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 
 	private float ContentLeft => ActivityBarWidth + SidebarWidth;
 
-	public float EditorLeft => ContentLeft + (Metrics.CardMargin * _scale);
+	public float PartLeft => ContentLeft + (Metrics.CardMargin * _scale);
 
 	private float EditorRightGutter => Metrics.CardMargin * 2f * _scale;
 
@@ -396,57 +393,37 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	public float PanelTop(float windowHeight) =>
 		StatusBarTop(windowHeight) - (Metrics.CardInnerMargin * _scale) - (Panel.Height * _scale);
 
-	public float EditorBottom(float windowHeight) =>
+	public float PartBottom(float windowHeight) =>
 		StatusBarTop(windowHeight) - (Metrics.CardInnerMargin * _scale) - PanelHeight;
 
 	public float ShellTop => TitleBar.Height(_scale);
 
-	public float TabsTop => ShellTop;
+	public float PartWidth(float windowWidth) => Math.Max(0f, windowWidth - PartLeft - EditorRightGutter - AuxiliaryWidth - AuxiliaryStripWidth);
 
-	public float BreadcrumbsTop => ShellTop + TabStrip.Height(_scale);
+	public void LayoutGroups(float windowWidth, float windowHeight) {
+		Grid.Layout(new GridRect(PartLeft, ShellTop, PartWidth(windowWidth), Math.Max(0f, PartBottom(windowHeight) - ShellTop)), _scale);
 
-	public float EditorTop => ShellTop + TabStrip.Height(_scale) + Breadcrumbs.Height(_scale);
+		foreach (EditorGroup group in Groups) group.Area = Grid.BoundsOf(group);
+	}
 
-	public float EditorWidth(float windowWidth) =>
-		Math.Max(0f, windowWidth - EditorLeft - EditorRightGutter - AuxiliaryWidth - AuxiliaryStripWidth);
+	public float TextWidth => Group.TextWidth;
 
-	public Minimap Minimap => _minimap;
-
-	private float MinimapWidth => ShowMinimap && _minimap.Enabled ? _minimap.Width : 0f;
-
-	public float TextInset => MinimapWidth > 0f && _minimap.IsLeft ? MinimapWidth : 0f;
-
-	private float TextReserve => MinimapWidth > 0f ? MinimapWidth + (_minimap.IsLeft ? 0f : Minimap.VerticalScrollbarWidth * _scale) : 0f;
-
-	public float TextWidth(float windowWidth) =>
-		Math.Max(0f, EditorWidth(windowWidth) - TextReserve);
-
-	public float TextAreaWidth(float editorWidth) => Math.Max(0f, editorWidth - TextReserve);
-
-	public float EditorHeight(float windowHeight) =>
-		Math.Max(0f, EditorBottom(windowHeight) - EditorTop);
+	public float EditorHeight => Group.EditorHeight;
 
 	public float StatusBarTop(float windowHeight) => windowHeight - StatusBar.Height(_scale);
 
 	public void AddEditorDamage(DamageRegion damage, IPainter painter, float width, float height) {
-		if (ActiveView is not { } view) {
+		if (Groups.Count == 1 && ActiveView is null) {
 			damage.Add(PixelRect.Around(0f, 0f, width, height));
 			return;
 		}
 
+		LayoutGroups(width, height);
+
 		bool floating = FloatingWidgetOpen || _floatingLastFrame;
 
-		damage.Add(floating
-			? PixelRect.Around(EditorLeft, EditorTop, EditorWidth(width), EditorHeight(height))
-			: view.PendingDamage(painter.GetCode(), EditorLeft + TextInset, EditorTop, TextWidth(width),
-				EditorHeight(height)));
-
-		damage.Add(PixelRect.Around(EditorLeft, ShellTop, EditorWidth(width), EditorTop - ShellTop));
-
-		if (MinimapWidth > 0f) {
-			float minimapLeft = _minimap.IsLeft ? EditorLeft : EditorLeft + EditorWidth(width) - TextReserve;
-			damage.Add(PixelRect.Around(minimapLeft, EditorTop, TextReserve, EditorHeight(height)));
-		}
+		if (floating && Groups.Count > 1) damage.Add(PixelRect.Around(PartLeft, ShellTop, PartWidth(width), PartBottom(height) - ShellTop));
+		else foreach (EditorGroup group in Groups) group.AddDamage(damage, painter, floating);
 
 		damage.Add(PixelRect.Around(0f, StatusBarTop(height), width, height - StatusBarTop(height)));
 	}
@@ -458,14 +435,14 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 		PixelRect.Around(0f, ShellTop, ActivityBarWidth, StatusBarTop(windowHeight) - ShellTop);
 
 	public PixelRect SidebarRect(float windowHeight) =>
-		PixelRect.Around(ActivityBarWidth, ShellTop, EditorLeft - ActivityBarWidth,
+		PixelRect.Around(ActivityBarWidth, ShellTop, PartLeft - ActivityBarWidth,
 			StatusBarTop(windowHeight) - ShellTop);
 
 	public PixelRect TabStripRect(float windowWidth) =>
-		PixelRect.Around(EditorLeft, ShellTop, EditorWidth(windowWidth), BreadcrumbsTop - ShellTop);
+		PixelRect.Around(PartLeft, ShellTop, PartWidth(windowWidth), TabStrip.Height(_scale));
 
 	public PixelRect EditorCardRect(float windowWidth, float windowHeight) =>
-		PixelRect.Around(EditorLeft, ShellTop, EditorWidth(windowWidth), EditorBottom(windowHeight) - ShellTop);
+		PixelRect.Around(PartLeft, ShellTop, PartWidth(windowWidth), PartBottom(windowHeight) - ShellTop);
 
 	public PixelRect StatusBarRect(float windowWidth, float windowHeight) =>
 		PixelRect.Around(0f, StatusBarTop(windowHeight), windowWidth,
@@ -476,7 +453,7 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 
 		float top = PanelTop(windowHeight);
 
-		return PixelRect.Around(EditorLeft, top, EditorWidth(windowWidth),
+		return PixelRect.Around(PartLeft, top, PartWidth(windowWidth),
 			StatusBarTop(windowHeight) - top);
 	}
 
@@ -509,7 +486,7 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 		Auxiliary.Resize((windowWidth - AuxiliaryStripWidth - pointerX - (Metrics.CardMargin * _scale)) / _scale);
 
 	public bool IsOverPanelSplitter(float x, float y, float windowHeight) {
-		if (!Panel.IsOpen || x < EditorLeft) return false;
+		if (!Panel.IsOpen || x < PartLeft) return false;
 
 		float edge = PanelTop(windowHeight);
 		float slop = Metrics.SplitterHitWidth * _scale;
@@ -517,7 +494,7 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	}
 
 	public void ResizePanel(float pointerY, float windowHeight) {
-		float available = StatusBarTop(windowHeight) - EditorTop - (80f * _scale);
+		float available = StatusBarTop(windowHeight) - ShellTop - TabStrip.Height(_scale) - Breadcrumbs.Height(_scale) - (80f * _scale);
 		Panel.Resize((StatusBarTop(windowHeight) - pointerY) / _scale, available / _scale);
 	}
 
@@ -580,11 +557,13 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	public Dictionary<string, EditorViewState> ViewStates { get; set; } = [];
 
 	public void Open(Document document) {
-		TextView view = new(document.Buffer, document.Path) { Diff = Diff, Folding = Settings.Current.Folding ? new FoldingModel() : null };
+		TextView? shown = ViewsOf(document).FirstOrDefault();
+		TextView view = new(document.Buffer, document.Path) { Diff = Group.Diff, Folding = Settings.Current.Folding ? new FoldingModel() : null };
 
 		if (document.Path is null && document.VirtualUri is { } virtualUri) view.Highlighter.SetLanguage(Forge.Syntax.Languages.ForPath(VirtualFileName(virtualUri)));
 
-		if (document.Path is { } path && ViewStates.TryGetValue(path, out EditorViewState? state)) {
+		if (shown is not null) view.CopyState(shown);
+		else if (document.Path is { } path && ViewStates.TryGetValue(path, out EditorViewState? state)) {
 			view.RestoreViewState(state.Anchor, state.Caret, state.ScrollTop);
 
 			if (state.Folded is { } folded) view.Folding?.Restore(folded);
@@ -600,31 +579,29 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 				at = Math.Min(replaced, _documents.Count);
 			}
 
-			_preview = document;
+			Group.Preview = document;
 		}
 
 		_documents.Insert(at, document);
 		_views.Insert(at, view);
 		_panes.Insert(at, null);
 		ActiveIndex = at;
-		DocumentAdded?.Invoke(document);
+		view.ClaimBuffer();
+
+		if (shown is null) DocumentAdded?.Invoke(document);
+
 		TouchHistory();
 		SyncBreadcrumbs();
 	}
 
-	private Document? _preview;
 	private bool _openingPreview;
 
 	private static bool PreviewEnabled => Settings.Current.GetBoolean("workbench.editor.enablePreview") ?? true;
 
-	public int PreviewIndex => _preview is { } preview ? _documents.IndexOf(preview) : -1;
+	public int PreviewIndex => Group.PreviewIndex;
 
 	public void Pin(int index) {
-		if (index >= 0 && index < _documents.Count && ReferenceEquals(_documents[index], _preview)) _preview = null;
-	}
-
-	public void PinDirtyPreview() {
-		if (_preview is { } preview && preview.IsDirty()) _preview = null;
+		if (index >= 0 && index < _documents.Count && ReferenceEquals(_documents[index], Group.Preview)) Group.Preview = null;
 	}
 
 	public void OpenFile(string path, bool preview) {
@@ -656,7 +633,7 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	public void ReloadExternalChanges(IReadOnlyCollection<string> directories) {
 		bool changed = false;
 
-		foreach (Document document in _documents) {
+		foreach (Document document in AllDocuments) {
 			if (document.Path is not { } path || Path.GetDirectoryName(path) is not { } directory) continue;
 
 			bool watched = false;
@@ -671,8 +648,8 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 			if (watched) changed |= document.ReloadIfChangedOnDisk();
 		}
 
-		foreach (Document document in _documents) {
-			if (document.Source is not { } source || _documents.Contains(source) || source.Path is not { } sourcePath || Path.GetDirectoryName(sourcePath) is not { } sourceDirectory) continue;
+		foreach (Document document in AllDocuments) {
+			if (document.Source is not { } source || IsOpen(source) || source.Path is not { } sourcePath || Path.GetDirectoryName(sourcePath) is not { } sourceDirectory) continue;
 
 			foreach (string candidate in directories) {
 				if (!string.Equals(candidate.TrimEnd(Path.DirectorySeparatorChar), sourceDirectory, StringComparison.OrdinalIgnoreCase)) continue;
@@ -707,7 +684,7 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	public int IndexOf(Document document) => _documents.IndexOf(document);
 
 	public Document? FindVirtual(string uri) {
-		foreach (Document document in _documents) {
+		foreach (Document document in AllDocuments) {
 			if (string.Equals(document.VirtualUri, uri, StringComparison.Ordinal)) return document;
 		}
 
@@ -770,7 +747,9 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 
 	public TextView? FocusedView => ActiveDiff is { OriginalFocused: true } diff ? diff.Original : ActiveView;
 
-	public DiffEditor? ActiveDiff => ActiveView is { } view && _diffEditors.TryGetValue(view, out DiffEditor? diff) && !diff.Inline ? diff : null;
+	public DiffEditor? DiffOf(TextView view) => _diffEditors.TryGetValue(view, out DiffEditor? diff) && !diff.Inline ? diff : null;
+
+	public DiffEditor? ActiveDiff => Group.ActiveDiff;
 
 	private void StageHunk(Document document, DiffEditor diff, LineHunk hunk) {
 		if (document.SourcePath is not { } path || RepositoryFor(path) is not { } repository) return;
@@ -887,7 +866,7 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 
 		Document diff = Document.DiffOf(source, uri, title);
 		Open(diff);
-		ViewAt(_documents.Count - 1).Highlighter.SetLanguage(Forge.Syntax.Languages.ForPath(path));
+		ViewAt(ActiveIndex).Highlighter.SetLanguage(Forge.Syntax.Languages.ForPath(path));
 		return diff;
 	}
 
@@ -902,8 +881,8 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 		return document;
 	}
 
-	private Document? FindDocument(string path) {
-		foreach (Document document in _documents) {
+	public Document? FindDocument(string path) {
+		foreach (Document document in AllDocuments) {
 			if (string.Equals(document.Path, path, StringComparison.OrdinalIgnoreCase)) return document;
 		}
 
@@ -918,27 +897,44 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	}
 
 	public bool Save(Document document, bool participants = true) {
-		int index = _documents.IndexOf(document);
+		return With(document, () => SaveActive(participants), document.Save);
+	}
 
-		if (index < 0) return document.Save();
+	private T With<T>(Document document, Func<T> action, Func<T> missing) {
+		EditorGroup? owner = GroupOf(document);
 
-		int active = ActiveIndex;
-		ActiveIndex = index;
-		bool saved = SaveActive(participants);
+		if (owner is null) return missing();
 
-		if (active >= 0 && active < _documents.Count) ActiveIndex = active;
+		EditorGroup group = Group;
+		int active = owner.ActiveIndex;
+		Group = owner;
+		owner.ActiveIndex = owner.Documents.IndexOf(document);
 
-		return saved;
+		try {
+			return action();
+		}
+		finally {
+			if (active < owner.Documents.Count) owner.ActiveIndex = active;
+
+			Group = group;
+		}
 	}
 
 	public void CaptureViewStates() {
-		for (int i = 0; i < _documents.Count; i++) CaptureViewState(i);
+		foreach (EditorGroup group in Groups)
+			if (!ReferenceEquals(group, Group)) CaptureViewStates(group);
+
+		CaptureViewStates(Group);
 	}
 
-	private void CaptureViewState(int index) {
-		if (_panes[index] is not null || _documents[index].Path is not { } path) return;
+	private void CaptureViewStates(EditorGroup group) {
+		for (int i = 0; i < group.Documents.Count; i++) CaptureViewState(group, i);
+	}
 
-		TextView view = _views[index];
+	private void CaptureViewState(EditorGroup group, int index) {
+		if (group.Panes[index] is not null || group.Documents[index].Path is not { } path) return;
+
+		TextView view = group.Views[index];
 		ViewStates[path] = new EditorViewState(view.SelectionAnchor, view.CaretOffset, view.ScrollY, view.Folding?.Collapsed() is { Length: > 0 } folded ? folded : null);
 	}
 
@@ -1012,16 +1008,10 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	}
 
 	private void OpenAsText(string path) {
-		int existing = -1;
-
-		for (int i = 0; i < _panes.Count; i++) {
-			if (_panes[i] is BinaryFilePane pane && string.Equals(pane.Id, path, StringComparison.OrdinalIgnoreCase)) existing = i;
-		}
-
-		if (existing >= 0) Close(existing);
+		if (FindPane(path) is BinaryFilePane pane) ClosePane(pane.Id);
 
 		try {
-			Open(DiffSource(path) ?? Document.Open(path));
+			Open(FindDocument(path) ?? DiffSource(path) ?? Document.Open(path));
 			Sidebar.SelectedPath = path;
 
 			FileOpened?.Invoke(path);
@@ -1033,7 +1023,7 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	}
 
 	private Document? DiffSource(string path) {
-		foreach (Document document in _documents) {
+		foreach (Document document in AllDocuments) {
 			if (document.Source is { } source && string.Equals(source.Path, path, StringComparison.OrdinalIgnoreCase)) {
 				source.ReloadIfChangedOnDisk();
 				return source;
@@ -1044,9 +1034,7 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	}
 
 	public void SetSemanticTokens(string path, IReadOnlyList<SemanticToken> tokens) {
-		for (int i = 0; i < _documents.Count; i++) {
-			if (!string.Equals(_documents[i].Path, path, StringComparison.OrdinalIgnoreCase)) continue;
-
+		if (FindDocument(path) is { } document) {
 			TextView.SemanticSpan[] spans = new TextView.SemanticSpan[tokens.Count];
 
 			for (int t = 0; t < tokens.Count; t++) {
@@ -1056,8 +1044,7 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 					token.Length, token.Color);
 			}
 
-			_views[i].Semantics = spans;
-			return;
+			foreach (TextView view in ViewsOf(document)) view.Semantics = spans;
 		}
 	}
 
@@ -1110,12 +1097,7 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	}
 
 	public void ReplaceInFile(string path, IReadOnlyList<(Forge.Search.TextMatch Match, string Replacement)> edits) {
-		Document? open = null;
-
-		foreach (Document document in _documents) {
-			if (string.Equals(document.Path, path, StringComparison.OrdinalIgnoreCase)) open = document;
-		}
-
+		Document? open = FindDocument(path);
 		System.Text.Encoding encoding = new System.Text.UTF8Encoding(false);
 		Forge.Text.TextBuffer buffer = open?.Buffer ?? new Forge.Text.TextBuffer(ReadText(path, out encoding));
 		ApplyMatchEdits(buffer, edits);
@@ -1130,12 +1112,7 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	}
 
 	public void OpenReplacePreview(string path, IReadOnlyList<(Forge.Search.TextMatch Match, string Replacement)> edits, int line) {
-		Document? open = null;
-
-		foreach (Document document in _documents) {
-			if (string.Equals(document.Path, path, StringComparison.OrdinalIgnoreCase)) open = document;
-		}
-
+		Document? open = FindDocument(path);
 		string original = open?.Buffer.GetText() ?? ReadText(path, out _);
 		Forge.Text.TextBuffer replaced = new(original);
 		ApplyMatchEdits(replaced, edits);
@@ -1221,39 +1198,47 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	public void Activate(int index) {
 		if (index >= 0 && index < _documents.Count) {
 			ActiveIndex = index;
+			ActiveView?.ClaimBuffer();
 			Sidebar.SelectedPath = _documents[index].Path;
 			TouchHistory();
 			SyncBreadcrumbs();
 		}
 	}
 
-	public void Close(int index) {
-		if (index < 0 || index >= _documents.Count) return;
+	public void Close(int index) => Close(Group, index);
 
-		bool wasLarge = _documents[index].Buffer.Length >= LargeDocumentChars;
+	public void Close(EditorGroup group, int index) {
+		if (index < 0 || index >= group.Documents.Count) return;
 
-		CaptureViewState(index);
+		List<Document> documents = group.Documents;
+		Document closing = documents[index];
+		EditorPane? closedPane = group.Panes[index];
+		bool last = closedPane is null && !Groups.Any(other => !ReferenceEquals(other, group) && other.Documents.Contains(closing));
+		bool wasLarge = last && closing.Buffer.Length >= LargeDocumentChars;
 
-		if (_panes[index] is null && _documents[index].Path is { } closedPath && _publishedVersions.Remove(closedPath)) PublishDocument(DocumentEvent.Closed, closedPath, null);
+		CaptureViewState(group, index);
 
-		EditorPane? closedPane = _panes[index];
+		if (last && closing.Path is { } closedPath && _publishedVersions.Remove(closedPath)) PublishDocument(DocumentEvent.Closed, closedPath, null);
 
-		if (closedPane is null) DocumentRemoved?.Invoke(_documents[index]);
+		if (last) DocumentRemoved?.Invoke(closing);
 
-		if (closedPane is null && _documents[index].Path is { } recent) {
+		if (last && closing.Path is { } recent) {
 			_recentlyClosed.Remove(recent);
 			_recentlyClosed.Add(recent);
 
 			if (_recentlyClosed.Count > MaxRecentlyClosed) _recentlyClosed.RemoveAt(0);
 		}
 
-		if (ReferenceEquals(_documents[index], _preview)) _preview = null;
+		if (ReferenceEquals(closing, group.Preview)) group.Preview = null;
 
-		_documents.RemoveAt(index);
-		if (_diffEditors.Remove(_views[index], out DiffEditor? closedDiff)) closedDiff.Detach();
+		TextView closedView = group.Views[index];
 
-		_views.RemoveAt(index);
-		_panes.RemoveAt(index);
+		if (_diffEditors.Remove(closedView, out DiffEditor? closedDiff)) closedDiff.Detach();
+
+		closedView.Detach();
+		documents.RemoveAt(index);
+		group.Views.RemoveAt(index);
+		group.Panes.RemoveAt(index);
 
 		if (closedPane is not null) {
 			closedPane.Parent?.RemoveChild(closedPane);
@@ -1268,29 +1253,31 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 			GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
 		}
 
-		ActiveIndex = _documents.Count == 0 ? -1 : Math.Min(index, _documents.Count - 1);
-		Sidebar.SelectedPath = ActiveDocument?.Path;
-		SyncBreadcrumbs();
+		Settle(group, index);
 	}
 
 	public void CloseActive() {
-		if (ActiveIndex >= 0 && ActiveIndex < _documents.Count) RequestClose([_documents[ActiveIndex]], null);
+		if (_documents.Count == 0) RemoveGroup(Group);
+		else CloseEditor(Group, ActiveIndex);
 	}
 
-	public void CloseEditor(int index) {
-		if (index >= 0 && index < _documents.Count) RequestClose([_documents[index]], null);
+	public void CloseEditor(int index) => CloseEditor(Group, index);
+
+	public void CloseEditor(EditorGroup group, int index) {
+		if (index >= 0 && index < group.Documents.Count) RequestClose(group, [group.Documents[index]], null);
 	}
 
 	public Func<Document, bool>? SaveUntitled { get; set; }
 
 	private const int MaxConfirmationNames = 10;
 
-	public void RequestClose(List<Document> targets, Action? after) => ConfirmUnsaved(targets, () => CloseDocuments(targets, after));
+	public void RequestClose(List<Document> targets, Action? after) => RequestClose(Group, targets, after);
+
+	public void RequestClose(EditorGroup group, List<Document> targets, Action? after) => ConfirmUnsaved([.. targets.Where(document => !Groups.Any(other => !ReferenceEquals(other, group) && other.Documents.Contains(document)))], () => CloseDocuments(group, targets, after));
 
 	public bool HasUnsaved() {
-		for (int i = 0; i < _documents.Count; i++) {
-			if (_panes[i] is null && !_documents[i].Buffer.ReadOnly && _documents[i].IsDirty()) return true;
-		}
+		foreach (Document document in AllDocuments)
+			if (!document.Buffer.ReadOnly && document.IsDirty()) return true;
 
 		return false;
 	}
@@ -1299,9 +1286,7 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 		List<Document> dirty = [];
 
 		foreach (Document document in targets) {
-			int index = _documents.IndexOf(document);
-
-			if (index >= 0 && _panes[index] is null && !document.Buffer.ReadOnly && document.IsDirty()) dirty.Add(document);
+			if (GroupOf(document) is not null && !document.Buffer.ReadOnly && document.IsDirty()) dirty.Add(document);
 		}
 
 		if (dirty.Count == 0) {
@@ -1359,11 +1344,9 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 		}), TaskScheduler.Default);
 	}
 
-	private void CloseDocuments(List<Document> targets, Action? after) {
+	private void CloseDocuments(EditorGroup group, List<Document> targets, Action? after) {
 		foreach (Document document in targets) {
-			int index = _documents.IndexOf(document);
-
-			if (index >= 0) Close(index);
+			Close(group, group.Documents.IndexOf(document));
 		}
 
 		after?.Invoke();
@@ -1372,21 +1355,23 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	public void PathMoved(string from, string to) {
 		string prefix = from.TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
 
-		foreach (Document document in _documents) {
+		foreach (Document document in AllDocuments) {
 			if (document.Path is not { } path) continue;
 
 			if (path.Equals(from, StringComparison.OrdinalIgnoreCase)) document.Moved(to);
 			else if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) document.Moved(System.IO.Path.Combine(to, path[prefix.Length..]));
 		}
 
-		Tabs.Repaint();
+		foreach (EditorGroup group in Groups) group.Tabs.Repaint();
 	}
 
 	public void PathDeleted(string deleted) {
 		string prefix = deleted.TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
 
-		for (int i = _documents.Count - 1; i >= 0; i--) {
-			if (_documents[i].Path is { } path && !_documents[i].IsDirty() && (path.Equals(deleted, StringComparison.OrdinalIgnoreCase) || path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))) Close(i);
+		foreach (EditorGroup group in Groups.ToArray()) {
+			for (int i = group.Documents.Count - 1; i >= 0; i--) {
+				if (group.Documents[i].Path is { } path && !group.Documents[i].IsDirty() && (path.Equals(deleted, StringComparison.OrdinalIgnoreCase) || path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))) Close(group, i);
+			}
 		}
 	}
 
@@ -1413,7 +1398,14 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 
 	private readonly List<string> _recentlyClosed = [];
 
-	public void CloseAll() => RequestClose([.. Enumerable.Reverse(_documents)], null);
+	public void CloseAll() => ConfirmUnsaved([.. AllDocuments], () => {
+		foreach (EditorGroup group in Groups.ToArray()) CloseDocuments(group, [.. Enumerable.Reverse(group.Documents)], null);
+	});
+
+	public void CloseGroup() {
+		if (_documents.Count == 0) RemoveGroup(Group);
+		else RequestClose([.. Enumerable.Reverse(_documents)], null);
+	}
 
 	public void CloseOthers(int keep) {
 		if (keep < 0 || keep >= _documents.Count) return;
@@ -1473,12 +1465,8 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	private Document? _lastFocused;
 
 	public void AutoSave(Document? only = null) {
-		for (int i = _documents.Count - 1; i >= 0; i--) {
-			if (i >= _documents.Count) continue;
-
-			Document document = _documents[i];
-
-			if (_panes[i] is not null || (only is not null && !ReferenceEquals(document, only) && !ReferenceEquals(document.Source, only)) || !document.IsDirty() || document.SourcePath is null) continue;
+		foreach (Document document in AllDocuments.Reverse().ToArray()) {
+			if ((only is not null && !ReferenceEquals(document, only) && !ReferenceEquals(document.Source, only)) || !document.IsDirty() || document.SourcePath is null) continue;
 
 			Save(document, participants: false);
 		}
@@ -1492,20 +1480,12 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 		Document? previous = _lastFocused;
 		_lastFocused = current;
 
-		if (previous is not null && AutoSaveMode == "onFocusChange" && _documents.Contains(previous)) AutoSave(previous);
+		if (previous is not null && AutoSaveMode == "onFocusChange" && IsOpen(previous)) AutoSave(previous);
 	}
 
 	public void SaveAll() {
-		int active = ActiveIndex;
-
-		for (int i = 0; i < _documents.Count; i++) {
-			if (_panes[i] is not null || !_documents[i].IsDirty()) continue;
-
-			ActiveIndex = i;
-			SaveExplicit(participants: true);
-		}
-
-		if (active >= 0 && active < _documents.Count) ActiveIndex = active;
+		foreach (Document document in AllDocuments.ToArray())
+			if (document.IsDirty()) SaveExplicit(document, participants: true);
 
 		ActiveDocumentChanged?.Invoke();
 	}
@@ -1531,17 +1511,7 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	}
 
 	public Task<bool> SaveExplicit(Document document, bool participants) {
-		int index = _documents.IndexOf(document);
-
-		if (index < 0) return Task.FromResult(document.Save());
-
-		int active = ActiveIndex;
-		ActiveIndex = index;
-		Task<bool> saved = SaveExplicit(participants);
-
-		if (active >= 0 && active < _documents.Count) ActiveIndex = active;
-
-		return saved;
+		return With(document, () => SaveExplicit(participants), () => Task.FromResult(document.Save()));
 	}
 
 	public Task<bool> SaveExplicit(bool participants) {
@@ -1610,19 +1580,11 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	private bool FinishFormatBeforeSave(Document document, int version, IReadOnlyList<HostTextEdit> edits) {
 		_formatting.Remove(document);
 
-		int index = _documents.IndexOf(document);
+		return With(document, () => {
+			if (edits.Count > 0 && document.Buffer.Version == version) ApplyFormatting(ActiveIndex, edits);
 
-		if (index < 0 || _panes[index] is not null) return document.Save();
-
-		if (edits.Count > 0 && document.Buffer.Version == version) ApplyFormatting(index, edits);
-
-		int active = ActiveIndex;
-		ActiveIndex = index;
-		bool saved = CommitActive(participants: true);
-
-		if (active >= 0 && active < _documents.Count) ActiveIndex = active;
-
-		return saved;
+			return CommitActive(participants: true);
+		}, document.Save);
 	}
 
 	public void FormatActive() {
@@ -1635,9 +1597,12 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 			IReadOnlyList<HostTextEdit> edits = await features.FormatDocumentAsync(path).ConfigureAwait(false);
 
 			Post(() => {
-				int index = _documents.IndexOf(document);
+				if (document.Buffer.Version != version || edits.Count == 0) return;
 
-				if (index >= 0 && _panes[index] is null && document.Buffer.Version == version && edits.Count > 0) ApplyFormatting(index, edits);
+				With(document, () => {
+					ApplyFormatting(ActiveIndex, edits);
+					return true;
+				}, static () => false);
 			});
 		});
 	}
@@ -1679,7 +1644,7 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 	public Action<string>? FileOpened;
 
 	private void SyncBreadcrumbs() {
-		Breadcrumbs.SetPath(RootPath, ActiveDocument?.Path);
+		Group.Breadcrumbs.SetPath(RootPath, ActiveDocument?.Path);
 		ActiveDocumentChanged?.Invoke();
 	}
 
@@ -1700,11 +1665,15 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 
 		PublishActiveDocument();
 
-		if (ActiveView is { } editing) {
-			if (ActiveDiff is null) FoldingRequests.Tick(editing, ActiveFilePath, IntelliSense?.Features, () => RequestFrame?.Invoke());
+		SyncFind();
+
+		foreach (EditorGroup group in Groups) {
+			if (group.ActiveView is not { } editing) continue;
+
+			if (group.ActiveDiff is null) FoldingRequests.Tick(editing, group.ActiveFilePath, group.ActiveFilePath is { } edited ? IntelliSense?.FeaturesFor(edited) : null, () => RequestFrame?.Invoke());
 
 			editing.FindSettings = Find.Options;
-			editing.RevealedQuery = Find.IsOpen && !Find.Query.IsEmpty ? Find.Query.ToString() : null;
+			editing.RevealedQuery = ReferenceEquals(group, FindGroup) && Find.IsOpen && !Find.Query.IsEmpty ? Find.Query.ToString() : null;
 		}
 
 		IntelliSense?.Tick();
@@ -1734,10 +1703,20 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 		_floatingLastFrame = FloatingWidgetOpen;
 	}
 
-	public void RenderEditor(IPainter painter, float left, float top, float width, float height) {
-		if (ActiveView is not { } view) {
+	public void RenderEditor(EditorGroup group, IPainter painter, float left, float top, float width, float height) {
+		if (group.ActiveView is not { } view) {
 			DrawEmptyState(painter, left, top, width, height);
 			return;
+		}
+
+		Minimap minimap = group.Minimap;
+		string? path = group.ActiveFilePath;
+		bool active = group.IsActive;
+
+		if (!active) {
+			view.CaretVisible = false;
+
+			if (group.ActiveDiff is { } unfocused) unfocused.Original.CaretVisible = false;
 		}
 
 		if (_diffEditors.TryGetValue(view, out DiffEditor? diff)) {
@@ -1752,22 +1731,24 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 			}
 		}
 
-		float minimapWidth = ShowMinimap ? _minimap.ComputeWidth(view, painter.GetCode(), width, height, _scale) : 0f;
-		bool minimapLeft = minimapWidth > 0f && _minimap.IsLeft;
+		float minimapWidth = ShowMinimap ? minimap.ComputeWidth(view, painter.GetCode(), width, height, _scale) : 0f;
+		bool minimapLeft = minimapWidth > 0f && minimap.IsLeft;
 		float scrollbar = Minimap.VerticalScrollbarWidth * _scale;
 		float textLeft = minimapLeft ? left + minimapWidth : left;
 		float textWidth = minimapWidth <= 0f ? width : Math.Max(0f, width - minimapWidth - (minimapLeft ? 0f : scrollbar));
 
+		IReadOnlyList<DocumentHighlight> occurrences = active ? IntelliSense?.Occurrences.For(path, view.Buffer.Version) ?? [] : [];
+
 		if (TrailingSpaces is { } trailing) {
 			float lineHeight = painter.GetCode().GetLineHeight();
 			int firstLine = view.LineAtY(view.ScrollY, lineHeight);
-			Decorations.UpdateVisible(view, trailing, IntelliSense?.Occurrences.For(ActiveFilePath, view.Buffer.Version) ?? [], firstLine, firstLine + (int)(height / lineHeight) + 1);
+			group.Decorations.UpdateVisible(view, trailing, occurrences, firstLine, firstLine + (int)(height / lineHeight) + 1);
 		}
 
-		Lenses.Apply(view, ActiveFilePath, Panel.Problems, RepositoryFor(ActiveFilePath), false);
-		view.Lightbulb = IntelliSense?.Actions.Current is { } bulb ? new TextView.LightbulbMark(bulb.Line, bulb.Column, bulb.InGutter, bulb.AutoFix) : null;
-		view.BreakpointProvider = BreakpointMarkFor;
-		view.ExecutionLine = ExecutionLineFor?.Invoke(ActiveFilePath ?? string.Empty) ?? -1;
+		group.Lenses.Apply(view, path, Panel.Problems, RepositoryFor(path), false);
+		view.Lightbulb = active && IntelliSense?.Actions.Current is { } bulb ? new TextView.LightbulbMark(bulb.Line, bulb.Column, bulb.InGutter, bulb.AutoFix) : null;
+		view.BreakpointProvider = group.MarkFor;
+		view.ExecutionLine = ExecutionLineFor?.Invoke(path ?? string.Empty) ?? -1;
 		view.Scale = _scale;
 		view.ScrollbarOffset = minimapWidth > 0f && !minimapLeft ? minimapWidth + scrollbar : 0f;
 
@@ -1779,8 +1760,8 @@ public sealed class Workbench(float scale) : IEditorHost, IDisposable
 			float minimapX = minimapLeft ? left : left + width - scrollbar - minimapWidth;
 
 			if (painter.NeedsPaint(minimapX, top, minimapWidth, height)) {
-				_minimap.Occurrences = IntelliSense?.Occurrences.For(ActiveFilePath, view.Buffer.Version) ?? [];
-				_minimap.Render(painter, view, minimapX, top, height, _scale);
+				minimap.Occurrences = occurrences;
+				minimap.Render(painter, view, minimapX, top, height, _scale);
 			}
 		}
 	}

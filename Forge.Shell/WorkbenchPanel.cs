@@ -22,12 +22,13 @@ public sealed class WorkbenchPanel : Panel
 		AddChild(workbench.Sidebar);
 		AddChild(workbench.Auxiliary);
 		AddChild(workbench.Auxiliary.Strip);
-		AddChild(_editor = new EditorPart(workbench));
+		AddChild(_editor = new EditorPart(workbench) { Resized = () => Resized?.Invoke() });
 		AddChild(workbench.Panel);
 		AddChild(_sidebarSash = new Splitter(vertical: true) { Name = "SidebarSash", Dragged = (x, _) => Resize(() => workbench.ResizeSidebar(x)) });
 		AddChild(_auxiliarySash = new Splitter(vertical: true) { Name = "AuxiliarySash", Dragged = (x, _) => Resize(() => workbench.ResizeAuxiliary(x, Wide)) });
 		AddChild(_panelSash = new Splitter(vertical: false) { Name = "PanelSash", Dragged = (_, y) => Resize(() => workbench.ResizePanel(y, Tall)) });
 		AddChild(workbench.FrameStatsOverlay);
+		AddChild(workbench.Drag);
 		AddChild(workbench.Notifications);
 	}
 
@@ -37,7 +38,7 @@ public sealed class WorkbenchPanel : Panel
 
 	public Action? Resized { get; set; }
 
-	public EditorContent Editor => _editor.Content;
+	public EditorContent Editor => _workbench.Group.Content;
 
 	private void Resize(Action resize) {
 		resize();
@@ -63,9 +64,10 @@ public sealed class WorkbenchPanel : Panel
 
 		PanelPart panel = _workbench.Panel;
 		panel.Visible = panel.IsOpen;
-		panel.SetBounds(_workbench.EditorLeft, _workbench.PanelTop(windowHeight), _workbench.EditorWidth(windowWidth), panel.Height * scale);
+		panel.SetBounds(_workbench.PartLeft, _workbench.PanelTop(windowHeight), _workbench.PartWidth(windowWidth), panel.Height * scale);
 
 		_editor.Sync(windowWidth, windowHeight);
+		_workbench.Drag.SetBounds(0f, 0f, windowWidth, windowHeight);
 
 		float hit = Metrics.SplitterHitWidth * scale;
 		float sidebarEdge = _workbench.ActivityBarWidth + _workbench.SidebarWidth;
@@ -76,7 +78,7 @@ public sealed class WorkbenchPanel : Panel
 		_auxiliarySash.Visible = auxiliary.Visible;
 		_auxiliarySash.SetBounds(_workbench.AuxiliaryLeft(windowWidth) - hit, top, hit * 2f, bottom - top);
 		_panelSash.Visible = panel.IsOpen;
-		_panelSash.SetBounds(_workbench.EditorLeft, panelTop - hit, _workbench.EditorWidth(windowWidth), hit * 2f);
+		_panelSash.SetBounds(_workbench.PartLeft, panelTop - hit, _workbench.PartWidth(windowWidth), hit * 2f);
 
 		float statsWidth = FrameStatsOverlay.Width * scale;
 		float statsHeight = FrameStatsOverlay.BadgeHeight * scale;

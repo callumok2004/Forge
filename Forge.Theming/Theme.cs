@@ -17,6 +17,11 @@ public static class Theme
 	public static readonly Color DiffInsertedTextBackground = Color.Parse("#3fd8a022");
 	public static readonly Color DiffRemovedTextBackground = Color.Parse("#ff8a8a22");
 	public static readonly Color SelectionBackground = Color.Parse("#1f5bff40");
+	public static readonly Color SelectionHighlightBackground = Color.Parse("#5aa8ff1f");
+	public static readonly Color EditorDropBackground = Color.Parse("#16203a80");
+	public static readonly Color EditorGroupBorder = Color.Parse("#181e29");
+	public static readonly Color TabUnfocusedActiveForeground = Color.Parse("#e6ebf2");
+	public static readonly Color TabUnfocusedInactiveForeground = Color.Parse("#4a5568");
 	public static readonly Color EditorFoldBackground = SelectionBackground.WithAlpha(SelectionBackground.A * 0.3f);
 	public static readonly Color EditorFoldPlaceholderForeground = Color.Parse("#808080");
 	public static readonly Color EditorLinkActiveForeground = Color.Parse("#4e94ce");

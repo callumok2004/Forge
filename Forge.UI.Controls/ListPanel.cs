@@ -148,6 +148,12 @@ public sealed class ListPanel : Panel
 
 	public Action<int, int, bool>? Dropped { get; set; }
 
+	public Action<int, float, float>? DraggedOutside { get; set; }
+
+	public Action<int, bool>? DroppedOutside { get; set; }
+
+	private bool _outside;
+
 	public const int NoDrop = -2;
 
 	private const float DragThreshold = 4f;
@@ -167,6 +173,13 @@ public sealed class ListPanel : Panel
 			if (MathF.Abs(x - _pressX) < threshold && MathF.Abs(y - _pressY) < threshold) return;
 
 			_dragging = true;
+			Ui?.SetMouseCapture(this);
+		}
+
+		if (DraggedOutside is { } outside) {
+			_outside = x < 0f || y < 0f || x > Wide || y > Tall || _outside;
+
+			if (_outside) outside(_pressed, ScreenX + x, ScreenY + y);
 		}
 
 		int target = x < 0f || y < 0f || x > Wide || y > Tall ? NoDrop : RowAt(y);
@@ -229,6 +242,21 @@ public sealed class ListPanel : Panel
 		return true;
 	}
 
+	public override void OnMouseCaptureLost() {
+		if (!_dragging) return;
+
+		int source = _pressed;
+		_dragging = false;
+		_dropRow = NoDrop;
+		_pressed = -1;
+		DragMoved?.Invoke(source, NoDrop);
+
+		if (_outside) DroppedOutside?.Invoke(source, false);
+
+		_outside = false;
+		Repaint();
+	}
+
 	public override bool OnMouseReleased(MouseButton button, float x, float y) {
 		if (button == MouseButton.Right) return true;
 
@@ -239,6 +267,14 @@ public sealed class ListPanel : Panel
 			_dragging = false;
 			_dropRow = NoDrop;
 			_pressed = -1;
+
+			if (ReferenceEquals(Ui?.GetMouseCapture(), this)) Ui!.SetMouseCapture(null);
+
+			if (_outside) {
+				_outside = false;
+				DroppedOutside?.Invoke(source, target == NoDrop);
+			}
+
 			DragMoved?.Invoke(source, NoDrop);
 
 			if (target != NoDrop) Dropped?.Invoke(source, target, Win32.IsKeyDown(0x11));

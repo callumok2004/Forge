@@ -1,3 +1,5 @@
+using Forge.Core;
+using Forge.Editor;
 using Forge.Common.Commands;
 using Forge.Workspace;
 
@@ -24,14 +26,13 @@ public sealed class WorkspaceEditApplier(Workbench workbench)
 	private bool ApplyEdits(string path, IReadOnlyList<HostTextEdit> edits, bool save) {
 		if (edits.Count == 0) return true;
 
-		int index = workbench.IndexOf(path);
-
-		if (index >= 0) {
-			Document document = workbench.Documents[index];
+		if (workbench.FindDocument(PathKey.Normalize(path)) is { } document) {
 			bool wasClean = !document.IsDirty();
 			DocumentEdits.Apply(document.Buffer, edits, out int earliest, out int delta);
 
-			if (earliest != int.MaxValue) workbench.ViewAt(index).ExternalEdit(earliest);
+			if (earliest != int.MaxValue) {
+				foreach (TextView view in workbench.ViewsOf(document)) view.ExternalEdit(earliest);
+			}
 
 			workbench.Publish(document);
 
@@ -39,10 +40,10 @@ public sealed class WorkspaceEditApplier(Workbench workbench)
 		}
 
 		try {
-			Document document = Document.Open(path);
+			Document opened = Document.Open(path);
 
-			DocumentEdits.Apply(document.Buffer, edits, out _, out _);
-			return document.Save();
+			DocumentEdits.Apply(opened.Buffer, edits, out _, out _);
+			return opened.Save();
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
 			return false;
@@ -81,10 +82,8 @@ public sealed class WorkspaceEditApplier(Workbench workbench)
 			if (Directory.Exists(operation.Path)) Directory.Move(operation.Path, target);
 			else File.Move(operation.Path, target, operation.Overwrite);
 
-			int index = workbench.IndexOf(operation.Path);
-
-			if (index >= 0) {
-				workbench.Close(index);
+			if (workbench.FindDocument(PathKey.Normalize(operation.Path)) is not null) {
+				workbench.CloseEverywhere(PathKey.Normalize(operation.Path));
 				workbench.OpenFile(target);
 			}
 
@@ -97,9 +96,7 @@ public sealed class WorkspaceEditApplier(Workbench workbench)
 
 	private bool Delete(WorkspaceOperation operation) {
 		try {
-			int index = workbench.IndexOf(operation.Path);
-
-			if (index >= 0) workbench.Close(index);
+			workbench.CloseEverywhere(PathKey.Normalize(operation.Path));
 
 			if (Directory.Exists(operation.Path)) Directory.Delete(operation.Path, operation.Recursive);
 			else if (File.Exists(operation.Path)) File.Delete(operation.Path);

@@ -264,7 +264,7 @@ public sealed class WorkbenchViews : IWorkbenchViews, IViewDragTarget
 
 		PixelRect sidebar = _workbench.ShowSidebar ? Union(_workbench.ActivityBarRect(height), _workbench.SidebarRect(height)) : PixelRect.Around(0f, top, _workbench.ActivityBarWidth + (48f * scale), bottom - top);
 		PixelRect auxiliary = _workbench.AuxiliaryWidth > 0f ? PixelRect.Around(_workbench.AuxiliaryLeft(width), top, width - _workbench.AuxiliaryLeft(width), bottom - top) : PixelRect.Around(width - MathF.Max(_workbench.AuxiliaryStripWidth, 48f * scale), top, MathF.Max(_workbench.AuxiliaryStripWidth, 48f * scale), bottom - top);
-		PixelRect panel = _workbench.Panel.IsOpen ? _workbench.PanelRect(width, height) : PixelRect.Around(_workbench.EditorLeft, bottom - (120f * scale), _workbench.EditorWidth(width), 120f * scale);
+		PixelRect panel = _workbench.Panel.IsOpen ? _workbench.PanelRect(width, height) : PixelRect.Around(_workbench.PartLeft, bottom - (120f * scale), _workbench.PartWidth(width), 120f * scale);
 
 		if (Contains(sidebar, x, y)) return (ViewLocation.Sidebar, sidebar);
 

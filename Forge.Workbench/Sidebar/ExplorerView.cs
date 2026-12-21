@@ -124,7 +124,7 @@ public sealed partial class ExplorerView : Panel
 		ContextKey = FocusContext;
 		MouseInputEnabled = false;
 
-		_list = new ListPanel { Name = "ExplorerTree", Dock = DockType.Fill, RowHeight = Metrics.TreeRowHeight, PaddingRows = 1, RowPainter = PaintRow, Activated = Activate, DoubleActivated = Pin, ContextRequested = OpenContextMenu, CanDrag = CanDrag, DragMoved = DragMoved, Dropped = Drop };
+		_list = new ListPanel { Name = "ExplorerTree", Dock = DockType.Fill, RowHeight = Metrics.TreeRowHeight, PaddingRows = 1, RowPainter = PaintRow, Activated = Activate, DoubleActivated = Pin, ContextRequested = OpenContextMenu, CanDrag = CanDrag, DragMoved = DragMoved, Dropped = Drop, DraggedOutside = DragOutside, DroppedOutside = (_, accepted) => FileDropped?.Invoke(accepted) };
 		AddChild(_list);
 		InitializeActions();
 	}
@@ -134,6 +134,16 @@ public sealed partial class ExplorerView : Panel
 	public Action<string>? FileOpened { get; set; }
 
 	public Action<string>? FilePinned { get; set; }
+
+	public Action<string, float, float>? FileDragged { get; set; }
+
+	public Action<bool>? FileDropped { get; set; }
+
+	public Action<string>? OpenToSideRequested { get; set; }
+
+	private void DragOutside(int row, float x, float y) {
+		if (row >= 0 && row < _visible.Count && !_visible[row].IsDirectory) FileDragged?.Invoke(_visible[row].FullPath, x, y);
+	}
 
 	private void Pin(int row) {
 		if (row < 0 || row >= _visible.Count || _visible[row].IsDirectory) return;

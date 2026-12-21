@@ -22,6 +22,8 @@ public sealed class FoldingModel
 
 	public bool HasCollapsed { get; private set; }
 
+	public FoldingModel Clone() => new() { _regions = [.. _regions], _restore = _restore, HasCollapsed = HasCollapsed };
+
 	public void Offer(Result result) => _pending = result;
 
 	public Result? TakePending() {

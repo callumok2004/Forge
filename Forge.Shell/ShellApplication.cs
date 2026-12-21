@@ -100,7 +100,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			PaintBackdrop = () => ambient.Composite(device),
 		};
 		workbench.TitleBar.Icon = appIcon;
-		workbench.Minimap.Settings = MinimapSettingsFrom(settings);
+		foreach (EditorGroup group in workbench.Groups) group.Minimap.Settings = MinimapSettingsFrom(settings);
 
 		using VectorIcon? explorerIcon = VectorIcon.Load(device.Factory, Path.Combine(AppContext.BaseDirectory, "Assets", "ui", "folder.svg"));
 		workbench.Auxiliary.IconLoader = path => VectorIcon.Load(device.Factory, path);
@@ -357,9 +357,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 		workbench.Sidebar.Breakpoints.RootPath = () => workbench.RootPath;
 		workbench.Sidebar.Breakpoints.Open = (path, line) => workbench.GoTo(path, line, 1);
 
-		workbench.BreakpointMarkFor = line => {
-			if (workbench.ActiveFilePath is not { Length: > 0 } path) return BreakpointMark.None;
-
+		workbench.BreakpointMarkFor = (path, line) => {
 			if (debugger.FindBreakpoint(path, line) is { } breakpoint) {
 				if (!breakpoint.Enabled || !debugger.AreBreakpointsActivated()) return BreakpointMark.Disabled;
 				if (breakpoint.Profile == ProfilePoint.Start) return BreakpointMark.ProfileStart;
@@ -397,7 +395,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 
 		SearchView search = workbench.Sidebar.Search;
 		search.RootPath = rootPath;
-		search.OpenEditorPaths = () => [.. workbench.Documents.Select(document => document.Path).OfType<string>()];
+		search.OpenEditorPaths = () => [.. workbench.AllDocuments.Select(document => document.Path).OfType<string>()];
 		search.MatchOpened = (path, line, column, length, preserveFocus) => {
 			workbench.OpenMatch(path, line, column, length, preview: true);
 
@@ -440,7 +438,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 		window.Events.CloseRequested = () => {
 			if (confirmedExit || !workbench.HasUnsaved()) return true;
 
-			workbench.ConfirmUnsaved([.. workbench.Documents], () => {
+			workbench.ConfirmUnsaved([.. workbench.AllDocuments], () => {
 				confirmedExit = true;
 				window.CloseWindow();
 			});
@@ -605,6 +603,11 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			workbench.Panel.Show(panel);
 		}
 
+		if (memory.EditorGrid is { } grid) {
+			workbench.RestoreGrid(grid);
+			return;
+		}
+
 		foreach (string path in memory.OpenFiles) {
 			if (File.Exists(path)) workbench.OpenFile(path);
 		}
@@ -614,8 +617,9 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 
 	private static void CaptureWorkspace(Workbench workbench, DebugService debugger, WorkspaceMemory memory) {
 		memory.OpenFiles.Clear();
+		memory.EditorGrid = workbench.CaptureGrid();
 
-		foreach (Document document in workbench.Documents) {
+		foreach (Document document in workbench.AllDocuments) {
 			if (document.Path is { Length: > 0 } path) memory.OpenFiles.Add(path);
 		}
 
@@ -812,7 +816,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			Debug = debugger,
 		};
 
-		workbench.IntelliSense.AddFeatures(new JsonSchemaFeatures(path => workbench.Documents.FirstOrDefault(document => string.Equals(document.Path, path, StringComparison.OrdinalIgnoreCase))?.Buffer.GetText(), () => workbench.RootPath));
+		workbench.IntelliSense.AddFeatures(new JsonSchemaFeatures(path => workbench.AllDocuments.FirstOrDefault(document => string.Equals(document.Path, path, StringComparison.OrdinalIgnoreCase))?.Buffer.GetText(), () => workbench.RootPath));
 
 		workbench.IntelliSense.Suggest.DetailsVisible = settings.SuggestDetailsVisible;
 
@@ -827,8 +831,8 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			if (!fonts.Rescale(target)) return;
 
 			workbench.Scale = target;
-			workbench.ActiveView?.EnsureCaretVisible(painter.GetCode(), workbench.TextWidth(device.Width),
-				workbench.EditorHeight(device.Height));
+			workbench.ActiveView?.EnsureCaretVisible(painter.GetCode(), workbench.TextWidth,
+				workbench.EditorHeight);
 
 			Refresh();
 		}
@@ -840,7 +844,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 
 			workbench.ShowMinimap = settings.MinimapEnabled;
 			ApplyEditorSettings(settings);
-			workbench.Minimap.Settings = MinimapSettingsFrom(settings);
+			foreach (EditorGroup group in workbench.Groups) group.Minimap.Settings = MinimapSettingsFrom(settings);
 			workbench.Panel.DefaultProfile = settings.DefaultTerminalProfile;
 			workbench.IntelliSense.Suggest.DetailsVisible = settings.SuggestDetailsVisible;
 			ApplyZoom();
@@ -860,8 +864,6 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 
 		workbench.Panel.ProblemsChanged += () => workbench.Sidebar.Explorer.SetProblems(workbench.Panel.Problems, workbench.RootPath);
 		workbench.Panel.ProblemsChanged += Refresh;
-		workbench.Lenses.Post = workbench.Post;
-		workbench.Lenses.Changed = Refresh;
 		workbench.Sidebar.Explorer.FileOpened = path => {
 			workbench.OpenFile(path, preview: true);
 			Refresh();
@@ -871,6 +873,16 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			Refresh();
 		};
 		ExplorerView explorer = workbench.Sidebar.Explorer;
+		workbench.Drag.Finished = Refresh;
+		explorer.FileDragged = workbench.Drag.MoveFile;
+		explorer.FileDropped = accepted => {
+			if (accepted) workbench.Drag.Drop();
+			else workbench.Drag.Cancel();
+		};
+		explorer.OpenToSideRequested = path => {
+			workbench.OpenToSide(path);
+			Refresh();
+		};
 		explorer.RootPath = workbench.RootPath;
 		explorer.RevealRequested = path => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe") { ArgumentList = { "/select," + path }, UseShellExecute = false })?.Dispose();
 		explorer.TerminalRequested = folder => {
@@ -897,27 +909,17 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			workbench.PathDeleted(path);
 			Refresh();
 		};
-		workbench.Tabs.Pinned = index => {
-			workbench.Pin(index);
-			Refresh();
-		};
-
 		workbench.Auxiliary.Activated = Refresh;
 
-		root.Editor.Changed = RefreshEditor;
-		root.Editor.Pressed = Refresh;
-		root.Editor.WheelZooms = () => settings.MouseWheelZoom;
-		root.Editor.ZoomRequested = step => context.ZoomEditor(step);
-
-		root.Editor.BreakpointToggled = line => {
+		void ToggleBreakpoint(int line) {
 			if (workbench.ActiveFilePath is { Length: > 0 } path) debugger.ToggleBreakpoint(path, line);
 
 			Refresh();
-		};
+		}
 
 		void OpenBreakpointEditor(string path, int line, BreakpointEditMode mode) => new BreakpointEditor(debugger, path, line, mode).Open(root.Editor.TextLeft, root.Editor.LineBottom(line), root.Editor.ScreenX + root.Editor.Wide - root.Editor.TextLeft);
 
-		root.Editor.BreakpointMenu = (line, x, y) => {
+		void ShowBreakpointMenu(int line, float x, float y) {
 			if (workbench.ActiveFilePath is not { Length: > 0 } path) return;
 
 			void Edit(BreakpointEditMode mode) => OpenBreakpointEditor(path, line, mode);
@@ -939,16 +941,15 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 
 			menu.Open(x, y);
 			Refresh();
-		};
+		}
 
-		workbench.Find.View = () => workbench.ActiveView;
+		workbench.Find.View = () => workbench.FindGroup.ActiveView;
 
 		workbench.Find.Revealed = found => {
 			context.ScrollToMatch(found);
 			RefreshEditor();
 		};
-		workbench.FocusEditor = root.Editor.RequestFocus;
-		root.Editor.Typed = context.RevealCaret;
+		workbench.FocusEditor = () => root.Editor.RequestFocus();
 
 		DebugStopPresenter stops = new(workbench, context, window.Handle);
 		workbench.DebugStops = stops;
@@ -957,8 +958,8 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 		debugger.ExceptionCleared = () => workbench.Post(stops.Clear);
 
 		if (workbench.IntelliSense is { } languageUi) {
-			languageUi.Actions.Changed = root.Editor.Repaint;
-			languageUi.Navigation.LinkChanged = root.Editor.SyncLink;
+			languageUi.Actions.Changed = () => root.Editor.Repaint();
+			languageUi.Navigation.LinkChanged = () => root.Editor.SyncLink();
 		}
 		workbench.RevealCaret = context.RevealCaret;
 		workbench.RevealCaretCentered = context.RevealCaretCentered;
@@ -966,26 +967,26 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 
 		workbench.Panel.WorkspaceRoot = workbench.RootPath;
 		workbench.Panel.ActiveFile = () => workbench.ActiveDocument?.Path;
-		workbench.Panel.OpenFiles = () => workbench.Documents.Select(static document => document.Path).OfType<string>();
+		workbench.Panel.OpenFiles = () => workbench.AllDocuments.Select(static document => document.Path).OfType<string>();
 
 		workbench.Panel.Navigate = (path, line, column) => {
 			workbench.GoTo(path, line, column);
 			Refresh();
 		};
 
-		workbench.Tabs.Activated = index => {
-			workbench.Activate(index);
-			Refresh();
-		};
+		void ShowTabMenu(EditorGroup group, int index, float x, float y) {
+			workbench.ActivateGroup(group);
 
-		workbench.Tabs.Closed = index => {
-			workbench.CloseEditor(index);
-			Refresh();
-		};
-
-		workbench.Tabs.ContextMenu = (index, x, y) => {
 			string? path = index < workbench.Documents.Count && workbench.FindPaneAt(index) is null ? workbench.Documents[index].Path : null;
 			Menu menu = new();
+
+			void Split(SplitDirection direction) {
+				workbench.ActivateGroup(group);
+				workbench.Activate(index);
+				workbench.SplitEditor(direction);
+				Refresh();
+			}
+
 			menu.Add(new MenuItem("Close", "workbench.action.closeActiveEditor", () => workbench.CloseEditor(index)));
 			menu.Add(new MenuItem("Close Others", "workbench.action.closeOtherEditors", () => workbench.CloseOthers(index)));
 			menu.Add(new MenuItem("Close to the Right", "workbench.action.closeEditorsToTheRight", index < workbench.Documents.Count - 1 ? () => workbench.CloseToTheRight(index) : null));
@@ -1000,9 +1001,52 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 				workbench.Views?.ShowContainer(Sidebar.ExplorerId);
 				workbench.Sidebar.Explorer.Reveal(path);
 			}));
+			menu.AddSeparator();
+			menu.Add(new MenuItem("Split Up", "workbench.action.splitEditorUp", () => Split(SplitDirection.Up)));
+			menu.Add(new MenuItem("Split Down", "workbench.action.splitEditorDown", () => Split(SplitDirection.Down)));
+			menu.Add(new MenuItem("Split Left", "workbench.action.splitEditorLeft", () => Split(SplitDirection.Left)));
+			menu.Add(new MenuItem("Split Right", "workbench.action.splitEditorRight", () => Split(SplitDirection.Right)));
 			menu.Open(x, y);
 			Refresh();
-		};
+		}
+
+		workbench.ConfigureGroups(group => {
+			group.Minimap.Settings = MinimapSettingsFrom(settings);
+			group.Lenses.Post = workbench.Post;
+			group.Lenses.Changed = Refresh;
+
+			group.Tabs.Activated = index => {
+				workbench.ActivateGroup(group);
+				workbench.Activate(index);
+				workbench.RestoreEditorFocus();
+				Refresh();
+			};
+
+			group.Tabs.Closed = index => {
+				workbench.CloseEditor(group, index);
+				Refresh();
+			};
+
+			group.Tabs.Pinned = index => {
+				workbench.ActivateGroup(group);
+				workbench.Pin(index);
+				Refresh();
+			};
+
+			group.Tabs.ContextMenu = (index, x, y) => ShowTabMenu(group, index, x, y);
+
+			group.Tabs.DragMoved = (index, x, y) => workbench.Drag.MoveTab(group, index, x, y);
+			group.Tabs.Dropped = workbench.Drag.Drop;
+			group.Tabs.DragCancelled = workbench.Drag.Cancel;
+
+			group.Content.Changed = RefreshEditor;
+			group.Content.Pressed = Refresh;
+			group.Content.WheelZooms = () => settings.MouseWheelZoom;
+			group.Content.ZoomRequested = step => context.ZoomEditor(step);
+			group.Content.Typed = context.RevealCaret;
+			group.Content.BreakpointToggled = ToggleBreakpoint;
+			group.Content.BreakpointMenu = ShowBreakpointMenu;
+		});
 
 		Registry.Register(new Command(DebugCommands.AddWatch, "Add Expression", "Debug", _ => workbench.Sidebar.Watch.Add()));
 		Registry.Register(new Command(DebugCommands.CollapseWatch, "Collapse All", "Debug", _ => workbench.Sidebar.Watch.CollapseAll()));

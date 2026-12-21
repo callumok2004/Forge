@@ -20,6 +20,16 @@ public sealed class TabStrip : Panel
 
 	public static float Height(float scale) => (RowHeight + 1f) * scale;
 
+	public bool Focused {
+		get;
+		set {
+			if (field == value) return;
+
+			field = value;
+			Repaint();
+		}
+	} = true;
+
 	public Action<int>? Activated { get; set; }
 
 	public Action<int>? Closed { get; set; }
@@ -48,6 +58,31 @@ public sealed class TabStrip : Panel
 		_active = activeIndex;
 		_reveal = true;
 		InvalidateLayout();
+	}
+
+	public Action<int, float, float>? DragMoved { get; set; }
+
+	public Action? Dropped { get; set; }
+
+	public Action? DragCancelled { get; set; }
+
+	private const float DropIndicatorWidth = 2f;
+
+	public int DropIndex {
+		get;
+		set {
+			if (field == value) return;
+
+			field = value;
+			Repaint();
+		}
+	} = -1;
+
+	public int InsertIndexAt(float screenX) {
+		for (int i = 0; i < _tabs.Count; i++)
+			if (screenX < _tabs[i].ScreenX + (_tabs[i].Wide / 2f)) return i;
+
+		return _tabs.Count;
 	}
 
 	private const float ScrollbarHeight = 3f;
@@ -189,6 +224,12 @@ public sealed class TabStrip : Panel
 			float thumb = Math.Max(bar * 4f, track * track / _contentWidth);
 			float thumbX = ScreenX + ((track - thumb) * (_scrollX / MaxScroll));
 			painter.FillRectangle(thumbX, ScreenY + Tall - bar, thumb, bar, Theme.ScrollbarSlider);
+		}
+
+		if (DropIndex >= 0 && _tabs.Count > 0) {
+			float width = DropIndicatorWidth * Scale;
+			float at = DropIndex < _tabs.Count ? _tabs[DropIndex].ScreenX : _tabs[^1].ScreenX + _tabs[^1].Wide;
+			painter.FillRectangle(Math.Clamp(at - (width / 2f), ScreenX, ScreenX + Wide - width), ScreenY, width, RowHeight * Scale, Theme.TabActiveForeground);
 		}
 
 		painter.PopClip();

@@ -31,7 +31,7 @@ public static class EditorCommands
 			Add(id + "Select", title + " Select", "Shift+" + keybinding, view => move(view, true), navigates: true);
 		}
 
-		int Page() => Math.Max(1, (int)(context.Workbench.EditorHeight(context.Device.Height) / context.Painter.GetCode().GetLineHeight()) - 2);
+		int Page() => Math.Max(1, (int)(context.Workbench.EditorHeight / context.Painter.GetCode().GetLineHeight()) - 2);
 
 		Move("cursorLeft", "Cursor Left", "Left", static (view, extend) => view.MoveHorizontal(-1, extend));
 		Move("cursorRight", "Cursor Right", "Right", static (view, extend) => view.MoveHorizontal(1, extend));

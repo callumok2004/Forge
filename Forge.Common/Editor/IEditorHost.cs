@@ -20,6 +20,8 @@ public interface IEditorHost
 
 	void PeekReferences(string title, int line, int column, IReadOnlyList<HostLocation> locations);
 
+	bool IsVisible(ITextView view) => false;
+
 	int LineHintsVersion => 0;
 
 	IReadOnlyDictionary<int, LineHint>? ExtensionLineHints(string path) => null;

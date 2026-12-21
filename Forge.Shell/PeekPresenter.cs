@@ -1,3 +1,4 @@
+using Forge.Core;
 using Forge.Common.Commands;
 using Forge.Editor;
 using Forge.Text;
@@ -43,9 +44,7 @@ public sealed class PeekPresenter(Workbench workbench, ShellContext context)
 	}
 
 	private TextBuffer? Load(string path) {
-		int open = workbench.IndexOf(path);
-
-		if (open >= 0) return workbench.Documents[open].Buffer;
+		if (workbench.FindDocument(PathKey.Normalize(path)) is { } open) return open.Buffer;
 
 		try {
 			return Document.Open(path).Buffer;

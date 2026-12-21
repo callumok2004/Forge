@@ -553,6 +553,27 @@ public sealed partial class TextView : ITextView
 		return offset >= removedEnd ? offset - change.RemovedLength + change.InsertedLength : change.Offset + change.InsertedLength;
 	}
 
+	public void ClaimBuffer() => Buffer.CursorState = CurrentSelection;
+
+	public void Detach() => Buffer.Changed -= OnBufferChanged;
+
+	public void CopyState(TextView from) {
+		Highlighter.SetLanguage(from.Highlighter.Language);
+		Semantics = from.Semantics;
+		LineHints = from.LineHints;
+		LineBackgrounds = from.LineBackgrounds;
+		SelectionAnchor = from.SelectionAnchor;
+		CaretOffset = from.CaretOffset;
+
+		if (Folding is not null && from.Folding is { } folding) {
+			Folding = folding.Clone();
+			RebuildFoldZones();
+		}
+
+		ScrollX = from.ScrollX;
+		ScrollY = from.ScrollY;
+	}
+
 	private TextBuffer.Selection CurrentSelection() => new(SelectionAnchor, CaretOffset);
 
 	public void PushUndoStop() => Buffer.PushStackElement();
@@ -2300,7 +2321,7 @@ public sealed partial class TextView : ITextView
 
 			if (matches[i].Start < selection.End && end > selection.Start) continue;
 
-			FillColumns(painter, line, matches[i].Start, end, textLeft, lineTop, lineHeight, Theme.WordHighlightTextBackground);
+			FillColumns(painter, line, matches[i].Start, end, textLeft, lineTop, lineHeight, Theme.SelectionHighlightBackground);
 		}
 	}
 

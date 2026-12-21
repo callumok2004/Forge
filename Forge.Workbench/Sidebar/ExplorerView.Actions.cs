@@ -58,6 +58,10 @@ public sealed partial class ExplorerView
 
 	private string? TargetFolder => Target is { } node ? node.IsDirectory ? node.FullPath : Path.GetDirectoryName(node.FullPath) : RootPath;
 
+	public void OpenToSide() {
+		if (Target is { IsDirectory: false } node) OpenToSideRequested?.Invoke(node.FullPath);
+	}
+
 	private void OpenContextMenu(int row, float x, float y) {
 		_contextNode = row >= 0 && row < _visible.Count && !ReferenceEquals(_visible[row], _placeholder) ? _visible[row] : null;
 
@@ -71,6 +75,8 @@ public sealed partial class ExplorerView
 			Add(menu, "New File...", "explorer.newFile", NewFile);
 			Add(menu, "New Folder...", "explorer.newFolder", NewFolder);
 		}
+
+		if (file) Add(menu, "Open to the Side", "explorer.openToSide", OpenToSide);
 
 		Add(menu, "Reveal in File Explorer", "revealFileInOS", RevealInOS);
 		Add(menu, "Open in Integrated Terminal", "openInIntegratedTerminal", OpenInTerminal);

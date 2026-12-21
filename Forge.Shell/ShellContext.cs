@@ -63,15 +63,15 @@ public sealed class ShellContext(Workbench workbench, AppWindow window, RenderDe
 	public void RevealCaret() {
 		if (Workbench.FocusedView is not { } view) return;
 
-		view.EnsureCaretVisible(Painter.GetCode(), Workbench.TextWidth(Device.Width), Workbench.EditorHeight(Device.Height));
+		view.EnsureCaretVisible(Painter.GetCode(), Workbench.TextWidth, Workbench.EditorHeight);
 		RefreshEditor();
 	}
 
 	public void RevealCaretCentered() {
 		if (Workbench.FocusedView is not { } view) return;
 
-		view.RevealLineInCenterIfOutsideViewport(view.CaretLine, Painter.GetCode().GetLineHeight(), Workbench.EditorHeight(Device.Height));
-		view.EnsureCaretVisible(Painter.GetCode(), Workbench.TextWidth(Device.Width), Workbench.EditorHeight(Device.Height));
+		view.RevealLineInCenterIfOutsideViewport(view.CaretLine, Painter.GetCode().GetLineHeight(), Workbench.EditorHeight);
+		view.EnsureCaretVisible(Painter.GetCode(), Workbench.TextWidth, Workbench.EditorHeight);
 		RefreshEditor();
 	}
 

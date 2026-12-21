@@ -352,8 +352,11 @@ public sealed class IntelliSense(IEditorHost workbench, Action refresh) : IIntel
 		}
 
 		if (!ReferenceEquals(_hinted, view) && _hinted is not null) {
-			_hinted.LineBackgrounds = null;
-			_hinted.LineHints = null;
+			if (!workbench.IsVisible(_hinted)) {
+				_hinted.LineBackgrounds = null;
+				_hinted.LineHints = null;
+			}
+
 			_hinted = null;
 		}
 

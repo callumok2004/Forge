@@ -17,7 +17,13 @@ public sealed class Splitter : Panel
 
 	public bool Vertical { get; }
 
+	public Action<float, float>? Started { get; set; }
+
 	public Action<float, float>? Dragged { get; set; }
+
+	public Action? Ended { get; set; }
+
+	public Action? Reset { get; set; }
 
 	public override void OnCursorEntered() => Repaint();
 
@@ -28,7 +34,17 @@ public sealed class Splitter : Panel
 
 		_dragging = true;
 		Ui?.SetMouseCapture(this);
+
+		(float absX, float absY) = GetAbsPos();
+		Started?.Invoke(absX + x, absY + y);
 		Repaint();
+		return true;
+	}
+
+	public override bool OnMouseDoublePressed(MouseButton button, float x, float y) {
+		if (Reset is null) return OnMousePressed(button, x, y);
+		if (button == MouseButton.Left) Reset();
+
 		return true;
 	}
 
@@ -43,6 +59,7 @@ public sealed class Splitter : Panel
 		if (!_dragging) return true;
 
 		_dragging = false;
+		Ended?.Invoke();
 
 		if (ReferenceEquals(Ui?.GetMouseCapture(), this)) Ui!.SetMouseCapture(null);
 
@@ -50,7 +67,13 @@ public sealed class Splitter : Panel
 		return true;
 	}
 
-	public override void OnMouseCaptureLost() => _dragging = false;
+	public override void OnMouseCaptureLost() {
+		if (!_dragging) return;
+
+		_dragging = false;
+		Ended?.Invoke();
+		Repaint();
+	}
 
 	public override void Paint(IPainter painter) {
 		if (!_dragging && !IsCursorOver) return;

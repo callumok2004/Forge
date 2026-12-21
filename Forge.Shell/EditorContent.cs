@@ -10,36 +10,47 @@ public sealed class EditorContent : Panel
 	private const float MaximumOvershoot = 160f;
 
 	private readonly Workbench _workbench;
+	private readonly EditorGroup _group;
 
 	private bool _selecting;
 	private float _dragX;
 	private float _dragY;
 	private float _autoScrollElapsed;
 
-	public EditorContent(Workbench workbench) {
+	public EditorContent(Workbench workbench, EditorGroup group) {
 		_workbench = workbench;
+		_group = group;
 		Name = "EditorContent";
 		Dock = DockType.Fill;
 		Cursor = CursorCode.IBeam;
 		KeyboardInputEnabled = true;
-		workbench.Minimap.RequestTick = () => SetThinking(true);
+		group.Minimap.RequestTick = () => SetThinking(true);
 	}
 
 	public Action? Typed { get; set; }
 
 	public override bool OnKeyTyped(char character) {
-		if (_workbench.ActiveView is not { } view) return false;
+		if (_group.ActiveView is not { } view) return false;
 
 		if (InOriginal) return true;
 
 		if (!view.TryAutoClose(character)) view.InsertText([character]);
 
-		_workbench.IntelliSense?.Typed(character);
+		IntelliSense?.Typed(character);
 		Typed?.Invoke();
 		return true;
 	}
 
-	public override bool OnKeyCodePressed(uint key, KeyModifiers modifiers) => _workbench.IntelliSense?.HandleKey(key, (modifiers & KeyModifiers.Control) != 0) ?? false;
+	public override bool OnKeyCodePressed(uint key, KeyModifiers modifiers) {
+		if (key != EscapeKey || !_workbench.Drag.Active) return HandleKey(key, modifiers);
+
+		_workbench.Drag.Cancel();
+		return true;
+	}
+
+	private const uint EscapeKey = 0x1B;
+
+	private bool HandleKey(uint key, KeyModifiers modifiers) => IntelliSense?.HandleKey(key, (modifiers & KeyModifiers.Control) != 0) ?? false;
 
 	public Action? Changed { get; set; }
 
@@ -49,13 +60,15 @@ public sealed class EditorContent : Panel
 
 	public Action<int, float, float>? BreakpointMenu { get; set; }
 
-	public float LineBottom(int line) => _workbench.ActiveView is { } view ? _workbench.EditorTop + view.TopOf(line - 1, view.LastLineHeight) - view.ScrollY + view.LastLineHeight : 0f;
+	public float LineBottom(int line) => _group.ActiveView is { } view ? _group.EditorTop + view.TopOf(line - 1, view.LastLineHeight) - view.ScrollY + view.LastLineHeight : 0f;
 
-	public float TextLeft => _workbench.EditorLeft + _workbench.TextInset;
+	public float TextLeft => _group.EditorLeft + _group.TextInset;
 
 	public Action<int>? ZoomRequested { get; set; }
 
 	public Func<bool>? WheelZooms { get; set; }
+
+	private Forge.Language.IntelliSense? IntelliSense => _group.IsActive ? _workbench.IntelliSense : null;
 
 	private static ITextFont Code => Ui!.GetFonts().GetCode();
 
@@ -67,7 +80,7 @@ public sealed class EditorContent : Panel
 	private bool ClickFold(TextView view, float absoluteX, float absoluteY, bool middle) {
 		KeyModifiers modifiers = Ui?.GetModifiers() ?? KeyModifiers.None;
 
-		if (!view.ClickFold(absoluteX, absoluteY, _workbench.EditorLeft + _workbench.TextInset, _workbench.EditorTop, Code, middle || (modifiers & KeyModifiers.Shift) != 0, (modifiers & KeyModifiers.Alt) != 0)) return false;
+		if (!view.ClickFold(absoluteX, absoluteY, _group.EditorLeft + _group.TextInset, _group.EditorTop, Code, middle || (modifiers & KeyModifiers.Shift) != 0, (modifiers & KeyModifiers.Alt) != 0)) return false;
 
 		Changed?.Invoke();
 		Repaint();
@@ -76,34 +89,34 @@ public sealed class EditorContent : Panel
 
 	private int OffsetAt(TextView view, float x, float y) {
 		(float absX, float absY) = Absolute(x, y);
-		return view.OffsetFromPoint(Code, absX, absY, _workbench.EditorLeft + DiffOffset + _workbench.TextInset, _workbench.EditorTop);
+		return view.OffsetFromPoint(Code, absX, absY, _group.EditorLeft + DiffOffset + _group.TextInset, _group.EditorTop);
 	}
 
-	private float DiffOffset => _workbench.ActiveDiff is { } diff && !diff.OriginalFocused ? diff.ModifiedLeft : 0f;
+	private float DiffOffset => _group.ActiveDiff is { } diff && !diff.OriginalFocused ? diff.ModifiedLeft : 0f;
 
-	private float GutterOffset => DiffOffset + (_workbench.ActiveDiff is null ? _workbench.TextInset : 0f);
+	private float GutterOffset => DiffOffset + (_group.ActiveDiff is null ? _group.TextInset : 0f);
 
 	private bool _minimapDragging;
 
-	private TextView? Target => _workbench.FocusedView;
+	private TextView? Target => _group.FocusedView;
 
-	private bool InOriginal => _workbench.ActiveDiff is { OriginalFocused: true };
+	private bool InOriginal => _group.ActiveDiff is { OriginalFocused: true };
 
 	private TextView? _scrollbarView;
 
 	private IEnumerable<TextView> ScrollbarViews() {
-		if (_workbench.ActiveDiff is { } diff) {
+		if (_group.ActiveDiff is { } diff) {
 			yield return diff.Original;
 			yield return diff.Modified;
 		}
-		else if (_workbench.ActiveView is { } view) yield return view;
+		else if (_group.ActiveView is { } view) yield return view;
 	}
 
 	public override void OnCursorMoved(float x, float y) {
-		if (_workbench.ActiveView is not { } view) return;
+		if (_group.ActiveView is not { } view) return;
 
 		(float barX, float barY) = Absolute(x, y);
-		Minimap minimap = _workbench.Minimap;
+		Minimap minimap = _group.Minimap;
 
 		if (_minimapDragging) {
 			minimap.Drag(view, barX, barY, Scale);
@@ -112,12 +125,12 @@ public sealed class EditorContent : Panel
 			return;
 		}
 
-		if (_workbench.ActiveDiff is null && minimap.Hover(barX, barY, Tall, Scale)) {
+		if (_group.ActiveDiff is null && minimap.Hover(barX, barY, Tall, Scale)) {
 			SetThinking(true);
 			Repaint();
 		}
 
-		if (_workbench.ActiveDiff is null && !_selecting && minimap.Contains(barX, barY, Tall)) {
+		if (_group.ActiveDiff is null && !_selecting && minimap.Contains(barX, barY, Tall)) {
 			Cursor = CursorCode.Arrow;
 			return;
 		}
@@ -125,7 +138,7 @@ public sealed class EditorContent : Panel
 		if (_scrollbarView is { } dragging) {
 			dragging.DragScrollbar(barX, barY);
 
-			if (_workbench.ActiveDiff is { } synced && ReferenceEquals(dragging, synced.Original)) synced.Modified.SetScrollY(dragging.ScrollY);
+			if (_group.ActiveDiff is { } synced && ReferenceEquals(dragging, synced.Original)) synced.Modified.SetScrollY(dragging.ScrollY);
 
 			Changed?.Invoke();
 			Repaint();
@@ -145,7 +158,7 @@ public sealed class EditorContent : Panel
 			return;
 		}
 
-		if (_workbench.ActiveDiff is { } diff && !_selecting) {
+		if (_group.ActiveDiff is { } diff && !_selecting) {
 			(float diffX, float diffY) = Absolute(x, y);
 
 			if (diff.SashDragging) {
@@ -208,7 +221,7 @@ public sealed class EditorContent : Panel
 			return;
 		}
 
-		if (_workbench.IntelliSense is not { } intelliSense) return;
+		if (IntelliSense is not { } intelliSense) return;
 
 		int offset = OffsetAt(view, x, y);
 		int line = view.Snapshot.GetLineAt(offset);
@@ -227,7 +240,7 @@ public sealed class EditorContent : Panel
 	private bool LinkGesture => ((Ui?.GetModifiers() ?? KeyModifiers.None) & (KeyModifiers.Control | KeyModifiers.Shift | KeyModifiers.Alt)) == KeyModifiers.Control;
 
 	public void SyncLink() {
-		if (_workbench.ActiveView is not { } view || _workbench.IntelliSense is not { } intelliSense) return;
+		if (_group.ActiveView is not { } view || IntelliSense is not { } intelliSense) return;
 
 		view.Link = intelliSense.Navigation.Current is { } link ? new TextView.LinkRange(link.Line - 1, link.StartColumn - 1, link.EndColumn - 1) : null;
 		Cursor = view.Link is null ? CursorCode.IBeam : CursorCode.Hand;
@@ -251,17 +264,17 @@ public sealed class EditorContent : Panel
 
 	public override void OnCursorExited() {
 		if (!_minimapDragging) {
-			_workbench.Minimap.Leave();
+			_group.Minimap.Leave();
 			SetThinking(true);
 			Repaint();
 		}
 
-		_workbench.IntelliSense?.Navigation.Clear();
-		_workbench.IntelliSense?.PointerLeft();
+		IntelliSense?.Navigation.Clear();
+		IntelliSense?.PointerLeft();
 
-		if (_workbench.ActiveView is { } left) HoverGutter(left, false);
+		if (_group.ActiveView is { } left) HoverGutter(left, false);
 
-		if (_workbench.ActiveView is not { HoverGutterLine: >= 0 } view) return;
+		if (_group.ActiveView is not { HoverGutterLine: >= 0 } view) return;
 
 		view.HoverGutterLine = -1;
 		Repaint(0f, 0f, TextView.GlyphMarginWidth, Tall);
@@ -274,10 +287,11 @@ public sealed class EditorContent : Panel
 	public override bool OnMouseTriplePressed(MouseButton button, float x, float y) => Press(button, x, y, 3);
 
 	private bool Press(MouseButton button, float x, float y, int clicks) {
-		_workbench.IntelliSense?.Dismiss();
+		_workbench.ActivateGroup(_group);
+		IntelliSense?.Dismiss();
 		RequestFocus();
 
-		if (button == MouseButton.Right && _workbench.ActiveDiff is null && _workbench.ActiveView is { } clicked && x - GutterOffset < TextView.GlyphMarginWidth) {
+		if (button == MouseButton.Right && _group.ActiveDiff is null && _group.ActiveView is { } clicked && x - GutterOffset < TextView.GlyphMarginWidth) {
 			int line = clicked.Snapshot.GetLineAt(OffsetAt(clicked, x, y)) + 1;
 			(float menuX, float menuY) = GetAbsPos();
 			BreakpointMenu?.Invoke(line, menuX + x, menuY + y);
@@ -285,7 +299,7 @@ public sealed class EditorContent : Panel
 			return true;
 		}
 
-		if (button == MouseButton.Middle && _workbench.ActiveDiff is null && _workbench.ActiveView is { } folding) {
+		if (button == MouseButton.Middle && _group.ActiveDiff is null && _group.ActiveView is { } folding) {
 			(float foldX, float foldY) = Absolute(x, y);
 
 			if (ClickFold(folding, foldX, foldY, true)) {
@@ -294,16 +308,16 @@ public sealed class EditorContent : Panel
 			}
 		}
 
-		if (button != MouseButton.Left || _workbench.ActiveView is not { } view) {
+		if (button != MouseButton.Left || _group.ActiveView is not { } view) {
 			Pressed?.Invoke();
 			return true;
 		}
 
 		(float barX, float barY) = Absolute(x, y);
 
-		if (_workbench.ActiveDiff is null && _workbench.Minimap.Contains(barX, barY, Tall)) {
-			if (_workbench.Minimap.Press(view, barX, barY, Scale)) {
-				_minimapDragging = _workbench.Minimap.IsDragging;
+		if (_group.ActiveDiff is null && _group.Minimap.Contains(barX, barY, Tall)) {
+			if (_group.Minimap.Press(view, barX, barY, Scale)) {
+				_minimapDragging = _group.Minimap.IsDragging;
 
 				if (_minimapDragging) Ui?.SetMouseCapture(this);
 
@@ -320,7 +334,7 @@ public sealed class EditorContent : Panel
 
 			_scrollbarView = candidate;
 
-			if (_workbench.ActiveDiff is { } synced && ReferenceEquals(candidate, synced.Original)) synced.Modified.SetScrollY(candidate.ScrollY);
+			if (_group.ActiveDiff is { } synced && ReferenceEquals(candidate, synced.Original)) synced.Modified.SetScrollY(candidate.ScrollY);
 
 			Ui?.SetMouseCapture(this);
 			Changed?.Invoke();
@@ -328,7 +342,7 @@ public sealed class EditorContent : Panel
 			return true;
 		}
 
-		if (_workbench.ActiveDiff is { } diff) {
+		if (_group.ActiveDiff is { } diff) {
 			(float diffX, float diffY) = Absolute(x, y);
 
 			if (diff.IsOnSash(diffX, diffY)) {
@@ -366,23 +380,23 @@ public sealed class EditorContent : Panel
 		(float absoluteX, float absoluteY) = Absolute(x, y);
 
 		if (view.LightbulbBounds is { } bulb && absoluteX >= bulb.Left && absoluteX < bulb.Left + bulb.Width && absoluteY >= bulb.Top && absoluteY < bulb.Top + bulb.Height) {
-			_workbench.IntelliSense?.OpenLightbulbMenu(bulb.Left, bulb.Top + bulb.Height);
+			IntelliSense?.OpenLightbulbMenu(bulb.Left, bulb.Top + bulb.Height);
 			Pressed?.Invoke();
 			return true;
 		}
 
 		if (view.IsInCodeLensRow(absoluteY)) {
-			if (view.CodeLensAt(absoluteX, absoluteY) is >= 0 and int lens) _workbench.IntelliSense?.ExecuteCodeLens(lens);
+			if (view.CodeLensAt(absoluteX, absoluteY) is >= 0 and int lens) IntelliSense?.ExecuteCodeLens(lens);
 
 			return true;
 		}
 
-		if (clicks == 1 && LinkGesture && _workbench.IntelliSense?.Navigation.Click(offset) == true) {
+		if (clicks == 1 && LinkGesture && IntelliSense?.Navigation.Click(offset) == true) {
 			Pressed?.Invoke();
 			return true;
 		}
 
-		if (_workbench.ActiveDiff is null && clicks == 1 && ClickFold(view, absoluteX, absoluteY, false)) {
+		if (_group.ActiveDiff is null && clicks == 1 && ClickFold(view, absoluteX, absoluteY, false)) {
 			Pressed?.Invoke();
 			return true;
 		}
@@ -417,7 +431,7 @@ public sealed class EditorContent : Panel
 	private void StopSelecting() {
 		if (_minimapDragging) {
 			_minimapDragging = false;
-			_workbench.Minimap.EndDrag();
+			_group.Minimap.EndDrag();
 			SetThinking(true);
 			Repaint();
 
@@ -432,7 +446,7 @@ public sealed class EditorContent : Panel
 			if (ReferenceEquals(Ui?.GetMouseCapture(), this)) Ui!.SetMouseCapture(null);
 		}
 
-		if (_workbench.ActiveDiff is { SashDragging: true } diff) {
+		if (_group.ActiveDiff is { SashDragging: true } diff) {
 			diff.SashDragging = false;
 			Repaint();
 
@@ -448,16 +462,16 @@ public sealed class EditorContent : Panel
 	}
 
 	public override void OnThink(float deltaSeconds) {
-		if (_linkActive && !LinkGesture) _workbench.IntelliSense?.Navigation.Clear();
+		if (_linkActive && !LinkGesture) IntelliSense?.Navigation.Clear();
 
-		Minimap minimap = _workbench.Minimap;
+		Minimap minimap = _group.Minimap;
 		bool minimapTicking = minimap.WantsTick;
 
-		bool fading = _workbench.ActiveView is { FoldFading: true };
+		bool fading = _group.ActiveView is { FoldFading: true };
 
 		if (fading) {
-			_workbench.ActiveView!.TickFoldFade(deltaSeconds);
-			Repaint(GutterOffset, 0f, _workbench.ActiveView.GutterWidth(Code), Tall);
+			_group.ActiveView!.TickFoldFade(deltaSeconds);
+			Repaint(GutterOffset, 0f, _group.ActiveView.GutterWidth(Code), Tall);
 		}
 
 		if (minimapTicking) {
@@ -497,23 +511,23 @@ public sealed class EditorContent : Panel
 			return true;
 		}
 
-		if (_workbench.ActiveView is not { } view) return true;
+		if (_group.ActiveView is not { } view) return true;
 
 		ITextFont font = Code;
 
 		if ((modifiers & KeyModifiers.Shift) != 0) {
-			TextView horizontal = _workbench.ActiveDiff is { } diff && diff.IsInOriginal(Absolute(x, y).Item1) ? diff.Original : view;
+			TextView horizontal = _group.ActiveDiff is { } diff && diff.IsInOriginal(Absolute(x, y).Item1) ? diff.Original : view;
 			horizontal.ScrollByHorizontalWheel(-delta, font.GetCellWidth());
 		}
 		else view.ScrollByWheel(delta, font.GetLineHeight(), Tall);
 
-		if (_workbench.Minimap.WantsTick) SetThinking(true);
+		if (_group.Minimap.WantsTick) SetThinking(true);
 
 		Changed?.Invoke();
 		return true;
 	}
 
-	private float TextWidth => _workbench.TextAreaWidth(Wide);
+	private float TextWidth => _group.TextAreaWidth(Wide);
 
 	private static float Overshoot(float value, float low, float high) {
 		if (value < low) return -Math.Min(low - value, MaximumOvershoot);
@@ -521,5 +535,5 @@ public sealed class EditorContent : Panel
 		return value > high ? Math.Min(value - high, MaximumOvershoot) : 0f;
 	}
 
-	public override void Paint(IPainter painter) => _workbench.RenderEditor(painter, ScreenX, ScreenY, Wide, Tall);
+	public override void Paint(IPainter painter) => _workbench.RenderEditor(_group, painter, ScreenX, ScreenY, Wide, Tall);
 }
