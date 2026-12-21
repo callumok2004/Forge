@@ -18,7 +18,7 @@ public static class GitHistoryReader
 		string? remoteRevision = remote is null ? null : GitProcess.Run(root, "rev-parse", remote.Id)?.Trim();
 		string? mergeBase = remote is null ? null : GitProcess.Run(root, "merge-base", head, remote.Id)?.Trim();
 
-		List<string> arguments = ["log", "-z", "--topo-order", "--decorate=full", "--format=%H%x1f%P%x1f%aN%x1f%aE%x1f%at%x1f%D%x1f%B", "-n", (limit + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), "HEAD"];
+		List<string> arguments = ["log", "-z", "--topo-order", "--decorate=full", Format, "-n", (limit + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), "HEAD"];
 
 		if (remote is not null) arguments.Add(remote.Id);
 
@@ -35,6 +35,12 @@ public static class GitHistoryReader
 
 		return new GitHistory(commits, current, head, remote, remoteRevision, mergeBase, more);
 	}
+
+	private const string Format = "--format=%H%x1f%P%x1f%aN%x1f%aE%x1f%at%x1f%D%x1f%B";
+
+	public static GitCommit? Commit(string root, string id) => GitProcess.Run(root, "log", "-z", "--decorate=full", Format, "-n", "1", id, "--") is { } output && Parse(output) is [{ } commit, ..] ? commit : null;
+
+	public static bool IsPublished(string root, string id) => GitProcess.Run(root, "rev-list", "@{upstream}..HEAD") is { } unpublished && !unpublished.Contains(id, StringComparison.Ordinal);
 
 	private static List<GitCommit> Parse(string output) {
 		List<GitCommit> commits = [];

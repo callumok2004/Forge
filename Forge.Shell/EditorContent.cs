@@ -1,5 +1,6 @@
 using Forge.Common.Render;
 using Forge.Common.UI;
+using Forge.Core;
 using Forge.Editor;
 
 namespace Forge.Shell;
@@ -221,11 +222,12 @@ public sealed class EditorContent : Panel
 			return;
 		}
 
+		if (HoverBlame(view, x, y)) return;
+
 		if (IntelliSense is not { } intelliSense) return;
 
 		int offset = OffsetAt(view, x, y);
 		int line = view.Snapshot.GetLineAt(offset);
-
 
 		if (!inGlyphMargin && LinkGesture) intelliSense.LinkHover(offset);
 		else intelliSense.Navigation.Clear();
@@ -235,6 +237,18 @@ public sealed class EditorContent : Panel
 		intelliSense.PointerMoved(line + 1, offset - view.Snapshot.GetLineStartOffset(line) + 1, absX, absY);
 
 		if (hoverWasOpen) Changed?.Invoke();
+	}
+
+	private bool HoverBlame(TextView view, float x, float y) {
+		if (_workbench.BlameHover is not { } hover) return false;
+
+		(float absX, float absY) = Absolute(x, y);
+		string? commit = view.TryGetBlame(absX, absY, out int line, out PixelRect area) ? _group.Lenses.CommitAt(line) : null;
+
+		if (!hover.Point(commit is null ? null : _workbench.RepositoryFor(_group.ActiveFilePath)?.GetRootPath(), commit, area, absX)) return false;
+
+		IntelliSense?.PointerLeft();
+		return true;
 	}
 
 	private bool LinkGesture => ((Ui?.GetModifiers() ?? KeyModifiers.None) & (KeyModifiers.Control | KeyModifiers.Shift | KeyModifiers.Alt)) == KeyModifiers.Control;
@@ -271,6 +285,7 @@ public sealed class EditorContent : Panel
 
 		IntelliSense?.Navigation.Clear();
 		IntelliSense?.PointerLeft();
+		_workbench.BlameHover?.Leave();
 
 		if (_group.ActiveView is { } left) HoverGutter(left, false);
 

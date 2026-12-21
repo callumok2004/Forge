@@ -165,6 +165,8 @@ public sealed partial class EditorLenses
 		view.BlameFor = _blameVersion == version && _blame is not null ? _blameFor ??= FormatBlame : null;
 	}
 
+	public string? CommitAt(int line) => _buffer is not null && _blameVersion == _buffer.Version ? _blame?.CommitAt(line) : null;
+
 	private string? FormatBlame(int line) {
 		DateTimeOffset now = DateTimeOffset.UtcNow;
 		long minute = now.ToUnixTimeSeconds();

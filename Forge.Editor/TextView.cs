@@ -1817,7 +1817,15 @@ public sealed partial class TextView : ITextView
 			float trailing = DrawLineHint(painter, line, hintLeft, textLeft, lineTop);
 			trailing = DrawProblemLens(painter, line, trailing, lineTop);
 
-			if (line == caretLine && BlameFor?.Invoke(line) is { Length: > 0 } blame) trailing = DrawBlame(painter, blame, trailing, lineTop);
+			if (line == caretLine) {
+				_blameHit = null;
+
+				if (BlameFor?.Invoke(line) is { Length: > 0 } blame) {
+					float after = trailing;
+					trailing = DrawBlame(painter, blame, trailing, lineTop);
+					_blameHit = (line, PixelRect.Around(after, lineTop, trailing - after, lineHeight), ScrollX, ScrollY);
+				}
+			}
 
 			GrowContentWidth(trailing - textLeft, painter.GetCode());
 
@@ -1907,6 +1915,19 @@ public sealed partial class TextView : ITextView
 	public IReadOnlyList<Squiggle>? Squiggles { get; set; }
 
 	public Func<int, string?>? BlameFor { get; set; }
+
+	private (int Line, PixelRect Area, float ScrollX, float ScrollY)? _blameHit;
+
+	public bool TryGetBlame(float x, float y, out int line, out PixelRect area) {
+		line = -1;
+		area = default;
+
+		if (BlameFor is null || _blameHit is not { } hit || hit.Line != CaretLine || hit.ScrollX != ScrollX || hit.ScrollY != ScrollY) return false;
+
+		line = hit.Line;
+		area = hit.Area;
+		return x >= area.Left && x < area.Right && y >= area.Top && y < area.Bottom;
+	}
 
 	private const float ErrorLensMarginCells = 4f;
 	private const float GitLensMarginEm = 3f;

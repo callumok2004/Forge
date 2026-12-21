@@ -42,7 +42,10 @@ public sealed partial class CommitHover : Panel
 
 	private readonly record struct Pill(float X, float Y, float Width, float Height, Codicon Icon, float IconSize, string Name, float TextX, Color Background, Color Foreground);
 
-	private readonly ScmGraphView _graph;
+	private readonly ScmGraphView? _graph;
+	private readonly Func<string?> _root;
+	private readonly Func<bool> _showing;
+	private readonly Action<GitCommit> _open;
 	private readonly ConcurrentDictionary<string, (int Files, int Insertions, int Deletions)?> _stats = new(StringComparer.Ordinal);
 	private readonly TextSelection _selection = new();
 	private readonly List<Pill> _pills = [];
@@ -52,6 +55,7 @@ public sealed partial class CommitHover : Panel
 	private ScmGraphItem? _shown;
 	private long _showAt;
 	private long _hideAt;
+	private float _anchorX;
 	private float _rowTop;
 	private float _rowHeight;
 	private float _cardWidth;
@@ -68,6 +72,25 @@ public sealed partial class CommitHover : Panel
 	public CommitHover(ScmGraphView graph) {
 		Name = "CommitHover";
 		_graph = graph;
+		_root = () => graph.Repository?.GetRootPath();
+		_showing = () => graph.IsShowing;
+		_open = graph.OpenChanges;
+	}
+
+	public CommitHover(Func<string?> root, Func<bool> showing, Action<GitCommit> open) {
+		Name = "BlameHover";
+		_root = root;
+		_showing = showing;
+		_open = open;
+	}
+
+	public Func<GitCommit, bool>? Published { get; init; }
+
+	public bool IsOpen => _shown is not null;
+
+	public void TargetLine(ScmGraphItem item, in PixelRect line, float pointerX) {
+		_anchorX = pointerX;
+		Target(item, line.Top, line.Bottom - line.Top);
 	}
 
 	public override bool DismissOnOutsideClick => false;
@@ -90,7 +113,7 @@ public sealed partial class CommitHover : Panel
 		_rowHeight = height;
 		_hideAt = 0;
 		Fetch(item.Commit);
-		_showAt = _shown is null ? Environment.TickCount64 + ShowDelay : Environment.TickCount64;
+		_showAt = _shown is null ? Environment.TickCount64 + (_graph is null ? HoverWidget.DelayMilliseconds : ShowDelay) : Environment.TickCount64;
 
 		if (_shown is null || !Ready(item, _showAt)) Schedule();
 		else Open(item);
@@ -101,7 +124,7 @@ public sealed partial class CommitHover : Panel
 	private static bool IsSynthetic(GitCommit commit) => commit.Id is ScmGraph.IncomingId or ScmGraph.OutgoingId;
 
 	private void Fetch(GitCommit commit) {
-		if (IsSynthetic(commit) || _stats.ContainsKey(commit.Id) || _graph.Repository?.GetRootPath() is not { } root) return;
+		if (IsSynthetic(commit) || _stats.ContainsKey(commit.Id) || _root() is not { } root) return;
 
 		ThreadPool.UnsafeQueueUserWorkItem(_ => _stats[commit.Id] = GitHistoryReader.ShortStat(root, commit), null);
 	}
@@ -121,7 +144,7 @@ public sealed partial class CommitHover : Panel
 		if (_item is { } item && _showAt != 0 && now >= _showAt && Ready(item, now)) {
 			_showAt = 0;
 
-			if (_graph.IsShowing && !Win32.IsKeyDown(0x01)) Open(item);
+			if (_showing() && !Win32.IsKeyDown(0x01)) Open(item);
 		}
 
 		if (_shown is null && _showAt == 0) Ui?.RemoveTickSignal(this);
@@ -251,7 +274,7 @@ public sealed partial class CommitHover : Panel
 	private static partial Regex Issue();
 
 	private (string Owner, string Repository)? Remote() {
-		if (_graph.Repository?.GetRootPath() is not { } root) return null;
+		if (_root() is not { } root) return null;
 
 		if (_remoteRoot == root) return _remote;
 
@@ -287,21 +310,31 @@ public sealed partial class CommitHover : Panel
 		if (IsSynthetic(item.Commit)) y = _markdown.Layout(HoverMarkdown.Parse(item.Commit.Message), pad, wrap, y, 0f, hrefs);
 		else {
 			(string Owner, string Repository)? remote = Remote();
+			bool published = remote is not null && Published?.Invoke(item.Commit) != false;
 			y = _markdown.Layout(HoverMarkdown.Parse(Markdown(item.Commit, remote, DateTimeOffset.UtcNow.ToUnixTimeSeconds())), pad, wrap, y, 0f, hrefs);
 
 			if (_stats.TryGetValue(item.Commit.Id, out (int Files, int Insertions, int Deletions)? found) && found is { } stats) y = Rule(ArrangeStats(fonts, stats, pad, y, ref widest), scale, border);
 
 			if (item.References.Length > 0) y = Rule(ArrangeReferences(fonts, item, pad, wrap, y, scale, ref widest), scale, border);
 
-			string commands = $"[$(git-commit) {item.Commit.ShortId}]({ViewCommand})\u00A0[$(copy)]({CopyCommand})\u00A0\u00A0|\u00A0\u00A0";
+			string commands = $"[$(git-commit) {item.Commit.ShortId}]({ViewCommand})\u00A0[$(copy)]({CopyCommand})";
 
-			if (remote is not null) commands += $"[$(github) Open on GitHub]({RemoteCommand})";
+			if (published || _graph is not null) commands += "\u00A0\u00A0|\u00A0\u00A0";
+
+			if (published) commands += $"[$(github) Open on GitHub]({RemoteCommand})";
 
 			y = _markdown.Layout(HoverMarkdown.Parse(commands), pad, wrap, y, 0f, hrefs);
 		}
 
 		_cardWidth = MathF.Ceiling(MathF.Max(widest, _markdown.Widest) + pad + (border * 2f));
 		_cardHeight = MathF.Min(MathF.Ceiling(y + (PaddingBottom * scale) + (border * 2f)), viewHeight);
+
+		if (_graph is null) {
+			_onLeft = false;
+			_below = true;
+			SetBounds(Math.Clamp(_anchorX, 0f, MathF.Max(0f, viewWidth - _cardWidth)), _rowTop >= _cardHeight ? _rowTop - _cardHeight : MathF.Min(_rowTop + _rowHeight, viewHeight - _cardHeight), _cardWidth, _cardHeight);
+			return;
+		}
 
 		(float left, _) = _graph.GetAbsPos();
 		float right = left + _graph.Wide;
@@ -538,7 +571,7 @@ public sealed partial class CommitHover : Panel
 		switch (href) {
 			case ViewCommand:
 				Close();
-				_graph.OpenChanges(commit);
+				_open(commit);
 				return;
 
 			case CopyCommand:

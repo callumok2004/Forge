@@ -360,6 +360,10 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 
 	public PeekPresenter? Peek { get; set; }
 
+	public BlameHover? BlameHover { get; set; }
+
+	public Action? RestartExtensionHost { get; set; }
+
 	public float PeekRatio { get; set; } = PeekReferencesWidget.DefaultRatio;
 
 	public int PeekHeightInLines { get; set; } = PeekReferencesWidget.DefaultHeightInLines;

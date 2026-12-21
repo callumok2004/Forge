@@ -6,7 +6,7 @@ public sealed class GitBlame
 {
 	private const int MessageLimit = 50;
 
-	private readonly record struct Commit(string Author, string Email, long Time, string Summary, bool Uncommitted);
+	private readonly record struct Commit(string Id, string Author, string Email, long Time, string Summary, bool Uncommitted);
 
 	private readonly Commit[] _lines;
 
@@ -65,7 +65,7 @@ public sealed class GitBlame
 				case "summary": summary = new string(value); break;
 				case "filename": {
 					bool uncommitted = sha.All(static c => c == '0');
-					Commit commit = uncommitted ? new Commit(name ?? author, email ?? mail, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), "Uncommitted changes", true) : new Commit(author, mail, time, summary, false);
+					Commit commit = uncommitted ? new Commit(sha, name ?? author, email ?? mail, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), "Uncommitted changes", true) : new Commit(sha, author, mail, time, summary, false);
 					commits[sha] = commit;
 
 					for (int i = 0; i < count; i++) {
@@ -91,6 +91,8 @@ public sealed class GitBlame
 
 		return new GitBlame(lines);
 	}
+
+	public string? CommitAt(int line) => line >= 0 && line < _lines.Length && _lines[line] is { Uncommitted: false } commit ? commit.Id : null;
 
 	public string? Format(int line, DateTimeOffset now) {
 		if (line < 0 || line >= _lines.Length || _lines[line].Author is not { } author) return null;
