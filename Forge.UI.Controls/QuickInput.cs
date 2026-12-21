@@ -17,7 +17,10 @@ public sealed class QuickInput : Panel
 	private readonly TextEntry _entry = new() { Dock = DockType.Top };
 	private readonly ListPanel _list = new() { Dock = DockType.Fill, RowHeight = RowHeight };
 
+	private readonly List<(string Prefix, IQuickPickProvider Provider)> _prefixes = [];
+
 	private IQuickPickProvider? _provider;
+	private int _prefixLength;
 
 	public QuickInput() {
 		ContextKey = ContextKeys.InQuickOpen;
@@ -38,12 +41,38 @@ public sealed class QuickInput : Panel
 	public void Show(IQuickPickProvider provider) {
 		if (IsPopup && _provider is { } previous && previous != provider) previous.Cancel();
 
-		_provider = provider;
-		_entry.Placeholder = provider.GetPlaceholder();
-		_entry.Clear();
+		int registered = _prefixes.FindIndex(entry => entry.Provider == provider);
+
+		Use(provider);
+		_entry.SetText(registered < 0 ? default : _prefixes[registered].Prefix);
 		Filter();
 		MakePopup(modal: true);
 		_entry.RequestFocus();
+	}
+
+	public void Register(string prefix, IQuickPickProvider provider) => _prefixes.Add((prefix, provider));
+
+	private void Use(IQuickPickProvider provider) {
+		_provider = provider;
+		_entry.Placeholder = provider.GetPlaceholder();
+	}
+
+	private void Resolve() {
+		_prefixLength = 0;
+
+		if (_provider is not { } current || !_prefixes.Exists(entry => entry.Provider == current)) return;
+
+		foreach ((string prefix, IQuickPickProvider provider) in _prefixes) {
+			if (prefix.Length < _prefixLength || !_entry.Text.StartsWith(prefix)) continue;
+
+			_prefixLength = prefix.Length;
+			current = provider;
+		}
+
+		if (current == _provider) return;
+
+		_provider.Cancel();
+		Use(current);
 	}
 
 	public void Refilter() {
@@ -51,9 +80,11 @@ public sealed class QuickInput : Panel
 	}
 
 	private void Filter() {
+		Resolve();
+
 		if (_provider is null) return;
 
-		_provider.Filter(_entry.Text);
+		_provider.Filter(_entry.Text[_prefixLength..]);
 		_list.SetCount(_provider.GetCount());
 		_list.Select(0);
 		InvalidateLayout();
