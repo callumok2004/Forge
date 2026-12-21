@@ -17,6 +17,35 @@ public class StateMemoryTests
 	}
 
 	[Fact]
+	public void LastFolderSurvivesOtherWindowsAndSkipsTheInstallDirectory() {
+		string root = Directory.CreateTempSubdirectory("forge-recent").FullName;
+		string first = Directory.CreateDirectory(Path.Combine(root, "first")).FullName;
+		string second = Directory.CreateDirectory(Path.Combine(root, "second")).FullName;
+		string path = Path.Combine(root, "state.json");
+
+		try {
+			GlobalMemory one = GlobalMemory.Load(path);
+			one.TouchFolder(first);
+			GlobalMemory two = GlobalMemory.Load(path);
+			two.TouchFolder(second);
+			two.Save();
+			one.Save();
+
+			GlobalMemory loaded = GlobalMemory.Load(path);
+			Assert.Equal([first, second], loaded.RecentFolders);
+
+			loaded.TouchFolder(AppContext.BaseDirectory);
+			Assert.Equal(first, loaded.LastFolder());
+
+			Directory.Delete(first);
+			Assert.Equal(second, loaded.LastFolder());
+		}
+		finally {
+			Directory.Delete(root, true);
+		}
+	}
+
+	[Fact]
 	public void GlobalMemoryRoundTrips() {
 		string path = Path.Combine(Path.GetTempPath(), "forge-state-" + Guid.NewGuid().ToString("N") + ".json");
 

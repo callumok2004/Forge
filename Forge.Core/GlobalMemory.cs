@@ -10,6 +10,9 @@ public sealed class GlobalMemory
 	[JsonIgnore]
 	private string _path = string.Empty;
 
+	[JsonIgnore]
+	private string? _folder;
+
 	public List<string> RecentCommands { get; set; } = [];
 
 	public List<string> RecentFolders { get; set; } = [];
@@ -35,6 +38,17 @@ public sealed class GlobalMemory
 		return new GlobalMemory { _path = path };
 	}
 
+	public string? LastFolder() => RecentFolders.Find(static folder => !IsInstallDirectory(folder) && Directory.Exists(folder));
+
+	private static bool IsInstallDirectory(ReadOnlySpan<char> folder) => Path.TrimEndingDirectorySeparator(folder).Equals(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory.AsSpan()), StringComparison.OrdinalIgnoreCase);
+
+	private static void Merge(List<string> list, List<string> saved, int limit) {
+		foreach (string item in saved) {
+			if (list.Count >= limit) return;
+			if (!list.Contains(item, StringComparer.OrdinalIgnoreCase)) list.Add(item);
+		}
+	}
+
 	public static void Touch(List<string> list, string value, int limit) {
 		int existing = list.FindIndex(item => string.Equals(item, value, StringComparison.OrdinalIgnoreCase));
 
@@ -45,12 +59,24 @@ public sealed class GlobalMemory
 		if (list.Count > limit) list.RemoveRange(limit, list.Count - limit);
 	}
 
-	public void TouchFolder(string folder) => Touch(RecentFolders, folder, MaxRecentFolders);
+	public void TouchFolder(string folder) {
+		_folder = folder;
+		Touch(RecentFolders, folder, MaxRecentFolders);
+	}
 
 	public void TouchFile(string file) => Touch(RecentFiles, file, MaxRecentFolders);
 
 	public void Save() {
 		if (_path.Length == 0) return;
+
+		GlobalMemory saved = Load(_path);
+		Merge(saved.RecentFolders, RecentFolders, MaxRecentFolders);
+		RecentFolders = saved.RecentFolders;
+
+		if (_folder is not null) Touch(RecentFolders, _folder, MaxRecentFolders);
+
+		RecentFolders.RemoveAll(static folder => IsInstallDirectory(folder));
+		Merge(RecentFiles, saved.RecentFiles, MaxRecentFolders);
 
 		try {
 			string temporary = _path + ".tmp";

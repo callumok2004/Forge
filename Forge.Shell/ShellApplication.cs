@@ -667,6 +667,8 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 	}
 
 	private static string ResolveWorkspaceRoot(string[] args) {
+		if (args.Length == 0 || UriLauncher.Find(args) is not null) return GlobalMemory.Load(UserData.GlobalStatePath).LastFolder() ?? Environment.CurrentDirectory;
+
 		foreach (string argument in args) {
 			if (Directory.Exists(argument)) return Path.GetFullPath(argument);
 
