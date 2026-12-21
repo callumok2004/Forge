@@ -33,10 +33,87 @@ public sealed class Highlighter(LanguageDefinition language)
 
 		_validUpTo = Math.Min(_validUpTo, line);
 		_grammarValidUpTo = Math.Min(_grammarValidUpTo, line);
+		_grammarKnownUpTo = _grammarValidUpTo;
+		_dirtyEnd = -1;
+		MarkChanged(line, int.MaxValue);
 
 		for (int i = 0; i < _colorCache.Length; i++) {
 			if (_colorCache[i] is { } entry && entry.Line >= line) entry.Line = -1;
 		}
+	}
+
+	public void Edit(int first, int removed, int inserted) {
+		int delta = inserted - removed;
+
+		if (_changedFrom <= _changedTo && _changedTo != int.MaxValue && _changedTo > first + removed) _changedTo += delta;
+
+		MarkChanged(first, HasGrammar ? first + inserted : int.MaxValue);
+		_validUpTo = Math.Min(_validUpTo, first);
+
+		for (int i = 0; i < _colorCache.Length; i++) {
+			if (_colorCache[i] is not { Line: >= 0 } entry) continue;
+
+			if (entry.Split || (entry.Line >= first && entry.Line <= first + removed)) {
+				if (entry.Split) MarkChanged(entry.Line > first + removed ? entry.Line + delta : entry.Line, 0);
+
+				entry.Line = -1;
+			}
+		}
+
+		if (delta != 0) ShiftColors(first + removed, delta);
+
+		if (first > _grammarKnownUpTo) return;
+
+		if (_grammarValidUpTo < _grammarKnownUpTo) _dirtyEnd = Math.Max(_dirtyEnd, _grammarValidUpTo);
+		if (_dirtyEnd > first + removed) _dirtyEnd += delta;
+
+		_dirtyEnd = Math.Max(_dirtyEnd, first + inserted);
+		_grammarValidUpTo = Math.Min(_grammarValidUpTo, first);
+
+		int source = first + removed + 1;
+
+		if (source > _grammarKnownUpTo) {
+			_grammarKnownUpTo = _grammarValidUpTo;
+			_dirtyEnd = -1;
+			return;
+		}
+
+		if (delta == 0) return;
+
+		EnsureGrammarCapacity(_grammarKnownUpTo + delta + 1);
+		Array.Copy(_grammarStates, source, _grammarStates, source + delta, _grammarKnownUpTo - source + 1);
+		_grammarKnownUpTo += delta;
+	}
+
+	private void ShiftColors(int after, int delta) {
+		CachedLine?[] shifted = new CachedLine?[ColorCacheLines];
+
+		foreach (CachedLine? entry in _colorCache) {
+			if (entry is not { Line: >= 0 }) continue;
+			if (entry.Line > after) entry.Line += delta;
+
+			shifted[entry.Line % ColorCacheLines] = entry;
+		}
+
+		_colorCache = shifted;
+	}
+
+	private int _changedFrom = int.MaxValue;
+	private int _changedTo = -1;
+
+	private void MarkChanged(int from, int to) {
+		_changedFrom = Math.Min(_changedFrom, from);
+		_changedTo = Math.Max(_changedTo, Math.Max(from, to));
+	}
+
+	public bool TakeChanged(TextSnapshot snapshot, int upTo, out int from, out int to) {
+		if (GrammarFor() is { } tokenizer) EnsureGrammarStates(snapshot, tokenizer, Math.Min(upTo, snapshot.LineCount - 1));
+
+		from = _changedFrom;
+		to = Math.Min(_changedTo, snapshot.LineCount - 1);
+		_changedFrom = int.MaxValue;
+		_changedTo = -1;
+		return from <= to;
 	}
 
 	#region TextMate
@@ -45,18 +122,22 @@ public sealed class Highlighter(LanguageDefinition language)
 	private bool _grammarChecked;
 	private TextMate.GrammarState[] _grammarStates = new TextMate.GrammarState[1024];
 	private int _grammarValidUpTo;
+	private int _grammarKnownUpTo;
+	private int _dirtyEnd = -1;
 
 	private readonly List<TextMate.ScopedToken> _scoped = [];
 
 	public readonly record struct ColoredToken(int Start, int Length, Theming.Color Color);
 
-	private const int ColorCacheLines = 256;
+	private const int ColorCacheLines = 1024;
 
-	private readonly CachedLine?[] _colorCache = new CachedLine?[ColorCacheLines];
+	private CachedLine?[] _colorCache = new CachedLine?[ColorCacheLines];
 
 	private sealed class CachedLine
 	{
 		public int Line = -1;
+		public bool Split;
+		public TextMate.GrammarState? Start;
 
 		public readonly List<ColoredToken> Tokens = [];
 	}
@@ -80,19 +161,17 @@ public sealed class Highlighter(LanguageDefinition language)
 
 		CachedLine entry = _colorCache[(uint)line % ColorCacheLines] ??= new CachedLine();
 
-		if (entry.Line == line) return entry.Tokens;
-
 		EnsureGrammarStates(snapshot, tokenizer, line);
 
+		TextMate.GrammarState start = StartOf(line);
+
+		if (entry.Line == line && ReferenceEquals(entry.Start, start)) return entry.Tokens;
+
 		TextSpan span = snapshot.GetLineSpan(line);
-
-		TextMate.GrammarState start = line < _grammarValidUpTo && line < _grammarStates.Length
-			? _grammarStates[line] ?? TextMate.GrammarState.Root
-			: TextMate.GrammarState.Root;
-
 		_scoped.Clear();
+		TextMate.GrammarState end = tokenizer.Tokenize(GrammarLine(snapshot, span), start, _scoped);
 
-		tokenizer.Tokenize(GrammarLine(snapshot, span), start, _scoped);
+		if (line == _grammarValidUpTo) Record(line, end);
 
 		entry.Tokens.Clear();
 
@@ -104,8 +183,8 @@ public sealed class Highlighter(LanguageDefinition language)
 			entry.Tokens.Add(new ColoredToken(token.Start, length, TextMate.Grammars.ColorFor(token.Scopes)));
 		}
 
-		if (Language.GrammarId == "csharp") ColorSplitDeclaration(snapshot, line, span, entry.Tokens);
-
+		entry.Split = Language.GrammarId == "csharp" && ColorSplitDeclaration(snapshot, line, span, entry.Tokens);
+		entry.Start = start;
 		entry.Line = line;
 		return entry.Tokens;
 	}
@@ -118,12 +197,12 @@ public sealed class Highlighter(LanguageDefinition language)
 	private static readonly string[] ClassNameScopes = ["source.cs", "entity.name.type.class.cs"];
 	private static readonly string[] BaseTypeScopes = ["source.cs", "entity.other.inherited-class.cs"];
 
-	private static void ColorSplitDeclaration(TextSnapshot snapshot, int line, TextSpan span, List<ColoredToken> tokens) {
+	private static bool ColorSplitDeclaration(TextSnapshot snapshot, int line, TextSpan span, List<ColoredToken> tokens) {
 		string text = snapshot.GetText(span);
 		bool name = SplitName.IsMatch(text);
 		bool bases = !name && BaseList.IsMatch(text);
 
-		if (!name && !bases) return;
+		if (!name && !bases) return false;
 
 		int previous = line - 1;
 
@@ -137,12 +216,12 @@ public sealed class Highlighter(LanguageDefinition language)
 			break;
 		}
 
-		if (previous < 0 || !DeclarationEnd.IsMatch(snapshot.GetText(snapshot.GetLineSpan(previous)))) return;
+		if (previous < 0 || !DeclarationEnd.IsMatch(snapshot.GetText(snapshot.GetLineSpan(previous)))) return true;
 
 		if (name) {
 			System.Text.RegularExpressions.Match match = SplitName.Match(text);
 			Recolor(tokens, match.Groups[1].Index, match.Groups[1].Length, TextMate.Grammars.ColorFor(ClassNameScopes));
-			return;
+			return true;
 		}
 
 		Theming.Color color = TextMate.Grammars.ColorFor(BaseTypeScopes);
@@ -152,6 +231,8 @@ public sealed class Highlighter(LanguageDefinition language)
 
 			Recolor(tokens, match.Index, match.Length, color);
 		}
+
+		return true;
 	}
 
 	private static void Recolor(List<ColoredToken> tokens, int start, int length, Theming.Color color) {
@@ -191,7 +272,7 @@ public sealed class Highlighter(LanguageDefinition language)
 		EnsureGrammarStates(snapshot, tokenizer, line);
 
 		TextSpan span = snapshot.GetLineSpan(line);
-		TextMate.GrammarState start = line < _grammarValidUpTo && line < _grammarStates.Length ? _grammarStates[line] ?? TextMate.GrammarState.Root : TextMate.GrammarState.Root;
+		TextMate.GrammarState start = StartOf(line);
 		List<TextMate.ScopedToken> scoped = [];
 
 		tokenizer.Tokenize(GrammarLine(snapshot, span), start, scoped);
@@ -220,31 +301,47 @@ public sealed class Highlighter(LanguageDefinition language)
 		return new string(_scratch, 0, span.Length + 1);
 	}
 
-	private void EnsureGrammarStates(TextSnapshot snapshot, TextMate.GrammarTokenizer tokenizer,
-		int targetLine) {
-		if (targetLine < _grammarValidUpTo) return;
+	private TextMate.GrammarState StartOf(int line) => line <= _grammarValidUpTo && line < _grammarStates.Length ? _grammarStates[line] ?? TextMate.GrammarState.Root : TextMate.GrammarState.Root;
 
-		if (snapshot.LineCount + 1 > _grammarStates.Length) {
-			int capacity = _grammarStates.Length;
+	private void EnsureGrammarCapacity(int required) {
+		if (required <= _grammarStates.Length) return;
 
-			while (capacity < snapshot.LineCount + 1) capacity *= 2;
+		int capacity = _grammarStates.Length;
 
-			Array.Resize(ref _grammarStates, capacity);
+		while (capacity < required) capacity *= 2;
+
+		Array.Resize(ref _grammarStates, capacity);
+	}
+
+	private void EnsureGrammarStates(TextSnapshot snapshot, TextMate.GrammarTokenizer tokenizer, int targetLine) {
+		if (targetLine <= _grammarValidUpTo) return;
+
+		EnsureGrammarCapacity(snapshot.LineCount + 1);
+
+		int limit = Math.Min(Math.Min(targetLine, snapshot.LineCount), _grammarValidUpTo + CatchUpBudget);
+
+		while (_grammarValidUpTo < limit) {
+			int line = _grammarValidUpTo;
+			_scoped.Clear();
+			Record(line, tokenizer.Tokenize(GrammarLine(snapshot, snapshot.GetLineSpan(line)), StartOf(line), _scoped));
+		}
+	}
+
+	private void Record(int line, TextMate.GrammarState end) {
+		int next = line + 1;
+		EnsureGrammarCapacity(next + 1);
+
+		if (next <= _grammarKnownUpTo && line >= _dirtyEnd && TextMate.GrammarState.Same(_grammarStates[next], end)) _grammarValidUpTo = _grammarKnownUpTo;
+		else {
+			_grammarStates[next] = end;
+			_grammarValidUpTo = next;
+			MarkChanged(next, next);
 		}
 
-		int limit = Math.Min(targetLine + 1, _grammarValidUpTo + CatchUpBudget);
+		if (_grammarValidUpTo < _grammarKnownUpTo) return;
 
-		List<TextMate.ScopedToken> discard = _scoped;
-
-		for (int line = _grammarValidUpTo; line < limit && line < snapshot.LineCount; line++) {
-			discard.Clear();
-
-			TextMate.GrammarState end = tokenizer.Tokenize(GrammarLine(snapshot, snapshot.GetLineSpan(line)), _grammarStates[line] ?? TextMate.GrammarState.Root, discard);
-
-			if (line + 1 < _grammarStates.Length) _grammarStates[line + 1] = end;
-		}
-
-		_grammarValidUpTo = Math.Max(_grammarValidUpTo, limit);
+		_grammarKnownUpTo = _grammarValidUpTo;
+		_dirtyEnd = -1;
 	}
 
 	#endregion

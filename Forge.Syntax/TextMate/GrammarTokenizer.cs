@@ -36,6 +36,18 @@ public sealed class GrammarState
 
 	public GrammarState Pop() => Parent ?? Root;
 
+	public static bool Same(GrammarState? left, GrammarState? right) {
+		while (!ReferenceEquals(left, right)) {
+			if (left is null || right is null || !ReferenceEquals(left.Rule, right.Rule) || left.EndPattern != right.EndPattern || left.WhilePattern != right.WhilePattern) return false;
+			if (!ReferenceEquals(left.Scopes, right.Scopes) && !left.Scopes.SequenceEqual(right.Scopes)) return false;
+
+			left = left.Parent;
+			right = right.Parent;
+		}
+
+		return true;
+	}
+
 	public int Depth => Parent is null ? 0 : Parent.Depth + 1;
 }
 

@@ -431,8 +431,6 @@ public sealed class Minimap
 			else {
 				if (delta < 0) data.Deleted(line + 2, line + 1 - delta);
 				else if (delta > 0) data.Inserted(line + 2, line + 1 + delta);
-
-				data.Changed(line + 1, Math.Max(1, snapshot.LineCount - line));
 			}
 		}
 
@@ -688,6 +686,11 @@ public sealed class Minimap
 		int startLineNumber = layout.StartLineNumber;
 		int endLineNumber = layout.EndLineNumber;
 		int minimapLineHeight = _options.MinimapLineHeight;
+
+		if (view.Highlighter.TakeChanged(view.Snapshot, MinimapModelLine(endLineNumber), out int from, out int to)) {
+			if (_sampling is not null || view.HasHiddenLines) _lastRenderData = null;
+			else _lastRenderData?.Changed(from + 1, to - from + 1);
+		}
 
 		if (_lastRenderData is { } last && last.LinesEqual(layout)) return new RenderData(layout, last.Buffer, last.Lines);
 

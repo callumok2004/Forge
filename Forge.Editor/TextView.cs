@@ -506,7 +506,10 @@ public sealed partial class TextView : ITextView
 		CaretOffset = MapThrough(CaretOffset, change);
 		SelectionAnchor = MapThrough(SelectionAnchor, change);
 
-		if (Snapshot.Version != buffer.Version) SyncSnapshot(change.Offset);
+		if (Snapshot.Version != buffer.Version) {
+			Snapshot = buffer.CreateSnapshot();
+			Highlighter.Edit(editedLine, before.GetLineAt(Math.Min(removedEnd, before.Length)) - editedLine, Snapshot.GetLineAt(Math.Min(change.Offset + change.InsertedLength, Snapshot.Length)) - editedLine);
+		}
 
 		if (caretInside) CaretOffset = ClampedOffset(Snapshot, caretLine, caretColumn, change);
 		if (anchorInside) SelectionAnchor = ClampedOffset(Snapshot, anchorLine, anchorColumn, change);
@@ -695,6 +698,7 @@ public sealed partial class TextView : ITextView
 
 		_lensRows.Clear();
 		Snapshot = buffer.CreateSnapshot();
+		Highlighter.InvalidateFrom(0);
 		ScrollY = 0;
 		ScrollX = 0;
 		CaretOffset = 0;
@@ -704,6 +708,8 @@ public sealed partial class TextView : ITextView
 	}
 
 	private void SyncSnapshot(int changedOffset) {
+		if (Snapshot.Version == Buffer.Version) return;
+
 		Snapshot = Buffer.CreateSnapshot();
 		Highlighter.InvalidateFrom(Snapshot.GetLineAt(Math.Clamp(changedOffset, 0, Snapshot.Length)));
 	}
