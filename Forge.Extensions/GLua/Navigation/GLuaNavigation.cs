@@ -152,7 +152,7 @@ public sealed partial class GLuaNavigation(GLuaCatalog catalog, GLuaIndex index,
 
 	private static string Preview(string path, int line) {
 		try {
-			return File.ReadLines(path).Skip(line - 1).FirstOrDefault()?.Trim() ?? string.Empty;
+			return File.ReadLines(path).Skip(line - 1).FirstOrDefault()?.TrimEnd() ?? string.Empty;
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
 			return string.Empty;

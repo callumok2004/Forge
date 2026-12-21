@@ -279,6 +279,8 @@ public sealed class PanelPart : Panel, IDisposable, IViewPart
 
 	public string ReferencesTitle { get; private set; } = "References";
 
+	public bool ReferencesAreStack { get; private set; }
+
 	public bool HasFocusWithin => Ui?.GetFocus() is { } focus && focus.HasParent(this);
 
 	public void FocusActive() {
@@ -342,8 +344,9 @@ public sealed class PanelPart : Panel, IDisposable, IViewPart
 		ProblemsChanged?.Invoke();
 	}
 
-	public void SetReferences(string title, IReadOnlyList<HostLocation> locations) {
+	public void SetReferences(string title, IReadOnlyList<HostLocation> locations, bool stack = false) {
 		ReferencesTitle = title;
+		ReferencesAreStack = stack;
 		_references = [.. locations];
 		ReferencesView.Sync();
 

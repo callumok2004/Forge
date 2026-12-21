@@ -426,6 +426,34 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 		IFileIndex index = new FileIndex(rootPath);
 		workbench.QuickOpen.Attach(index);
 
+		Registry.Register(new Command("workbench.action.pasteStackTrace", "Open Stack Trace from Clipboard", "Debug", _ => {
+			string text = Clipboard.GetText();
+
+			ThreadPool.UnsafeQueueUserWorkItem(_ => {
+				List<HostLocation> locations = StackTraces.Resolve(StackTraces.Parse(text), rootPath, index.GetFiles(), File.Exists, static path => {
+					try {
+						return File.ReadAllLines(path);
+					}
+					catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
+						return [];
+					}
+				});
+
+				Post(() => {
+					int found = locations.Count(static location => location.Path.Length > 0);
+
+					if (found == 0) workbench.Notifications.Show(MessageSeverity.Info, "The clipboard has no stack trace that matches files in this workspace.", [], null);
+					else {
+						workbench.Panel.SetReferences("Stack Trace", locations, stack: true);
+						HostLocation first = locations.Find(static location => location.Path.Length > 0);
+						workbench.Panel.Navigate?.Invoke(first.Path, first.Line, first.Column);
+					}
+
+					window.Invalidate();
+				});
+			}, null);
+		}));
+
 		index.OnUpdated(() => {
 			ambient.Pulse(AmbientSignal.Search, 0.55f);
 
