@@ -81,15 +81,18 @@ public sealed class VariableTree(DebugTreeView owner, Func<IDebug?> debugger)
 	public void AddVariable(List<DebugRow> rows, DebugVariable variable, int container, string path, int depth, Action<Menu, DebugVariable, int, string> context, Action<DebugVariable, int, string> edit) {
 		bool expandable = variable.VariablesReference > 0;
 		bool expanded = expandable && _expanded.Contains(path);
-		bool editable = !variable.ReadOnly && container > 0;
+		bool returned = IsReturned(variable.Name);
+		bool editable = !variable.ReadOnly && !returned && container > 0;
 
 		rows.Add(new DebugRow {
 			Depth = depth,
-			Label = variable.Name,
-			LabelColor = Theme.DebugTokenName,
+			Icon = returned ? Codicon.DebugStepOut : default,
+			IconColor = Theme.SymbolIconMethodForeground,
+			Label = returned ? variable.Name[..^ReturnedSuffix.Length] : variable.Name,
+			LabelColor = returned ? Theme.SymbolIconMethodForeground : Theme.DebugTokenName,
 			Value = variable.Value,
 			ValueColor = DebugValueColors.For(variable.Value, variable.Type),
-			Highlighted = Changed(path, variable.Value),
+			Highlighted = Changed(path, variable.Value) && !returned,
 			Expandable = expandable,
 			Expanded = expanded,
 			Toggle = expandable ? () => Toggle(path) : null,
@@ -101,6 +104,10 @@ public sealed class VariableTree(DebugTreeView owner, Func<IDebug?> debugger)
 
 		if (expanded) AddChildren(rows, variable.VariablesReference, path, depth + 1, context, edit);
 	}
+
+	private const string ReturnedSuffix = " returned";
+
+	public static bool IsReturned(ReadOnlySpan<char> name) => name.EndsWith(ReturnedSuffix, StringComparison.Ordinal);
 
 	public static void AddValueItems(Menu menu, DebugVariable variable, IDebug debug, Action? setValue) {
 		menu.Add(new MenuItem("Copy Value", null, () => Clipboard.SetText(variable.Value)));

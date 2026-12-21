@@ -243,7 +243,7 @@ public sealed class DebugValuesController(IEditorHost host, UiQueue ui)
 	private static async Task<string?> EvaluateValueAsync(IDebug debug, string name) => (await debug.EvaluateAsync(name, "hover").ConfigureAwait(false))?.Value is { Length: > 0 } value ? value : null;
 
 	private static async Task<Dictionary<string, string>> ScopeValuesAsync(IDebug debug, int frame) {
-		Dictionary<string, string> values = new(StringComparer.OrdinalIgnoreCase);
+		Dictionary<string, string> values = new(StringComparer.Ordinal);
 
 		foreach (DebugScope scope in await debug.ScopesAsync(frame).ConfigureAwait(false)) {
 			if (scope.Expensive) continue;
