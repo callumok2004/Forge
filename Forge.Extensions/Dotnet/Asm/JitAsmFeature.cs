@@ -15,10 +15,14 @@ public sealed class JitAsmFeature(JitDisassembler disassembler)
 	private JitAsmPane? _pane;
 	private string? _path;
 	private int _line;
+	private bool _lower;
 
 	public void Attach(IWorkbenchViews views) => _views = views;
 
-	public void Register(ICommandRegistry commands) => commands.Register(new Command("dotnet.showJitAssembly", "Show JIT Assembly", ".NET", Show));
+	public void Register(ICommandRegistry commands) {
+		commands.Register(new Command("dotnet.showJitAssembly", "Show JIT Assembly", ".NET", host => Show(host, lower: false)));
+		commands.Register(new Command("dotnet.showLoweredCSharp", "Show Lowered C#", ".NET", host => Show(host, lower: true)));
+	}
 
 	public void Observe(ICommandHost host) {
 		host.ObserveDocuments((kind, path, _) => {
@@ -31,7 +35,7 @@ public sealed class JitAsmFeature(JitDisassembler disassembler)
 		});
 	}
 
-	private void Show(ICommandHost host) {
+	private void Show(ICommandHost host, bool lower) {
 		if (host.GetActiveFilePath() is not { } path || !ProjectDiscovery.IsSource(path)) {
 			host.ShowMessage(MessageSeverity.Info, "Put the caret in a C# method first.", []);
 			return;
@@ -42,7 +46,16 @@ public sealed class JitAsmFeature(JitDisassembler disassembler)
 		_host = host;
 		_path = path;
 		_line = host.GetCaretLine();
-		_pane = _views.OpenEditor(PaneId, () => new JitAsmPane(line => host.GoTo(_path!, line, 1), () => Start(0), Close), preserveFocus: true, beside: true);
+		_lower = lower;
+		_pane = _views.OpenEditor(PaneId, () => new JitAsmPane(line => host.GoTo(_path!, line, 1), Select, () => Start(0), Close), preserveFocus: true, beside: true);
+		_pane.ShowLowered = lower;
+		Start(0);
+	}
+
+	private void Select(bool lower) {
+		if (_lower == lower) return;
+
+		_lower = lower;
 		Start(0);
 	}
 
@@ -57,13 +70,14 @@ public sealed class JitAsmFeature(JitDisassembler disassembler)
 		_running?.Cancel();
 		CancellationTokenSource running = _running = new CancellationTokenSource();
 		int line = _line;
+		bool lower = _lower;
 		views.Post(() => pane.SetBusy(path));
 
 		_ = Task.Run(async () => {
 			try {
 				await Task.Delay(delay, running.Token).ConfigureAwait(false);
 
-				AsmResult result = ProjectDiscovery.ProjectOf(path) is { } project ? await disassembler.RunAsync(project, path, line, running.Token).ConfigureAwait(false) : new AsmResult([], "This file is not part of a project.");
+				AsmResult result = ProjectDiscovery.ProjectOf(path) is { } project ? await disassembler.RunAsync(project, path, line, lower, running.Token).ConfigureAwait(false) : new AsmResult([], "This file is not part of a project.");
 				string[] lines = result.Error is null ? await File.ReadAllLinesAsync(path, running.Token).ConfigureAwait(false) : [];
 
 				if (running.IsCancellationRequested) return;

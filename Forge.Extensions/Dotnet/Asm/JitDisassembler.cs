@@ -10,7 +10,10 @@ using Microsoft.Diagnostics.Tracing.Parsers.Clr;
 
 namespace Forge.Extensions.Dotnet.Asm;
 
-public sealed record AsmResult(IReadOnlyList<AsmMethod> Methods, string? Error);
+public sealed record AsmResult(IReadOnlyList<AsmMethod> Methods, string? Error)
+{
+	public string[]? Lowered { get; init; }
+}
 
 public sealed class JitDisassembler(DotnetSettings settings)
 {
@@ -20,7 +23,7 @@ public sealed class JitDisassembler(DotnetSettings settings)
 
 	private readonly record struct Target(string Path, string Framework, string Deps, string[] Frameworks);
 
-	public async Task<AsmResult> RunAsync(string project, string document, int line, CancellationToken cancellation) {
+	public async Task<AsmResult> RunAsync(string project, string document, int line, bool lower, CancellationToken cancellation) {
 		string folder = Path.Combine(Path.GetTempPath(), "forge-jit-" + Guid.NewGuid().ToString("N"));
 
 		try {
@@ -30,7 +33,7 @@ public sealed class JitDisassembler(DotnetSettings settings)
 			if (target is not { } built) return new AsmResult([], error);
 			if (built.Framework == ".NETFramework") return new AsmResult([], "Only .NET projects are supported, not .NET Framework.");
 
-			return await DumpAsync(built, document, line, folder, cancellation).ConfigureAwait(false);
+			return await DumpAsync(built, document, line, lower, folder, cancellation).ConfigureAwait(false);
 		}
 		catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException or JsonException) {
 			return new AsmResult([], exception.Message);
@@ -89,7 +92,7 @@ public sealed class JitDisassembler(DotnetSettings settings)
 		return null;
 	}
 
-	private async Task<AsmResult> DumpAsync(Target target, string document, int line, string folder, CancellationToken cancellation) {
+	private async Task<AsmResult> DumpAsync(Target target, string document, int line, bool lower, string folder, CancellationToken cancellation) {
 		string config = Path.Combine(folder, "runtimeconfig.json");
 		string frameworks = string.Join(",", target.Frameworks.Append("Microsoft.NETCore.App").Where(static name => name.StartsWith("Microsoft.", StringComparison.Ordinal) && name.EndsWith(".App", StringComparison.Ordinal)).Distinct().Select(static name => $$"""{"name":"{{name}}","version":"11.0.0"}"""));
 		await File.WriteAllTextAsync(config, $$$"""{"runtimeOptions":{"rollForward":"LatestMajor","frameworks":[{{{frameworks}}}]}}""", cancellation).ConfigureAwait(false);
@@ -99,11 +102,13 @@ public sealed class JitDisassembler(DotnetSettings settings)
 		string methods = Path.Combine(folder, "methods.txt");
 		List<string> arguments = ["exec", "--runtimeconfig", config];
 
-		if (File.Exists(target.Deps)) arguments.AddRange(["--depsfile", target.Deps]);
+		if (!lower && File.Exists(target.Deps)) arguments.AddRange(["--depsfile", target.Deps]);
 
 		arguments.AddRange(["--additionalprobingpath", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages"), HelperPath, target.Path, document, line.ToString(), methods]);
 
-		(int exit, _, string errors) = await StartAsync(arguments, folder, new Dictionary<string, string> {
+		if (lower) arguments.Add("lower");
+
+		(int exit, _, string errors) = await StartAsync(arguments, folder, lower ? null : new Dictionary<string, string> {
 			["DOTNET_TieredCompilation"] = "0",
 			["DOTNET_JitDisasm"] = "*",
 			["DOTNET_JitDisasmWithCodeBytes"] = "1",
@@ -120,6 +125,8 @@ public sealed class JitDisassembler(DotnetSettings settings)
 				_ => errors.AsSpan().Trim().IsEmpty ? $"The JIT helper exited with code {exit}." : errors.Trim(),
 			});
 		}
+
+		if (lower) return new AsmResult([], null) { Lowered = await File.ReadAllLinesAsync(methods, cancellation).ConfigureAwait(false) };
 
 		List<AsmMethod> found = ReadMethods(await File.ReadAllLinesAsync(methods, cancellation).ConfigureAwait(false));
 		string text = File.Exists(listing) ? await File.ReadAllTextAsync(listing, cancellation).ConfigureAwait(false) : string.Empty;

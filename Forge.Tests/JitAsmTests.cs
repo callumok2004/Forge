@@ -82,11 +82,14 @@ public class JitAsmTests
 						int b = Small(a);
 						return b + a;
 					}
+					public async System.Threading.Tasks.Task Go() {
+						await System.Threading.Tasks.Task.Delay(1);
+					}
 				}
 				""");
 
 			JitDisassembler disassembler = new(new DotnetSettings());
-			AsmResult result = await disassembler.RunAsync(Path.Combine(folder, "app.csproj"), source, 5, TestContext.Current.CancellationToken);
+			AsmResult result = await disassembler.RunAsync(Path.Combine(folder, "app.csproj"), source, 5, false, TestContext.Current.CancellationToken);
 			Assert.Null(result.Error);
 			AsmMethod method = Assert.Single(result.Methods);
 			Assert.EndsWith(".Add(int)", method.DisplayName);
@@ -95,7 +98,13 @@ public class JitAsmTests
 			Assert.Contains(AsmListing.Build(method, static line => $"{line}", inlining: false), static row => row.Kind == AsmRowKind.Source && row.Line is 5 or 6);
 			Assert.False(File.Exists(marker));
 
-			AsmResult none = await disassembler.RunAsync(Path.Combine(folder, "app.csproj"), source, 400, TestContext.Current.CancellationToken);
+			string lowered = string.Join('\n', (await disassembler.RunAsync(Path.Combine(folder, "app.csproj"), source, 10, true, TestContext.Current.CancellationToken)).Lowered!);
+			Assert.Contains("AsyncTaskMethodBuilder.Create()", lowered);
+			Assert.Contains("IAsyncStateMachine", lowered);
+			Assert.DoesNotContain("await ", lowered);
+			Assert.DoesNotContain("using ", lowered);
+
+			AsmResult none = await disassembler.RunAsync(Path.Combine(folder, "app.csproj"), source, 400, false, TestContext.Current.CancellationToken);
 			Assert.Equal("There is no method at the caret.", none.Error);
 		}
 		finally {

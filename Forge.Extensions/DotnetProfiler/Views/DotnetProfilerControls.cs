@@ -33,6 +33,19 @@ public sealed class TabBar : Panel
 
 	public static float PreferredHeight(float scale) => 31f * scale;
 
+	public float PreferredWidth {
+		get {
+			if (Ui is null) return 0f;
+
+			ITextFont font = Ui.GetFonts().GetUi(FontSize);
+			float width = 16f * Scale;
+
+			foreach (string label in _labels) width += font.Measure(label) + (((PaddingX * 2f) + Gap) * Scale);
+
+			return width;
+		}
+	}
+
 	private int TabAt(float x) {
 		if (Ui is null) return -1;
 

@@ -1,5 +1,7 @@
 using Forge.Common.Render;
 using Forge.Common.UI;
+using Forge.Core.Native;
+using Forge.Extensions.DotnetProfiler.Views;
 using Forge.Syntax.TextMate;
 using Forge.Theming;
 using Forge.UI.Controls;
@@ -8,7 +10,7 @@ namespace Forge.Extensions.Dotnet.Asm;
 
 public sealed class JitAsmPane : EditorPane
 {
-	private const float HeaderHeight = 30f;
+	private const float HeaderHeight = 31f;
 	private const float RowSize = 20f;
 	private const float Inset = 14f;
 	private const float OffsetColumn = 52f;
@@ -21,6 +23,9 @@ public sealed class JitAsmPane : EditorPane
 	private static readonly Color NumberColor = Grammars.ColorFor(["constant.numeric"]);
 
 	private readonly Header _header;
+	private readonly TabBar _tabs;
+	private readonly ActionButton _copy;
+	private readonly ActionButton _refresh;
 	private readonly ListPanel _list;
 	private readonly Action<int> _navigate;
 	private readonly Action _closed;
@@ -33,22 +38,30 @@ public sealed class JitAsmPane : EditorPane
 	private string _status = string.Empty;
 	private bool _failed;
 	private bool _inlining;
+	private string[]? _lowered;
 
-	public JitAsmPane(Action<int> navigate, Action refresh, Action closed) {
+	public JitAsmPane(Action<int> navigate, Action<bool> select, Action refresh, Action closed) {
 		_navigate = navigate;
 		_closed = closed;
 		Name = "JitAsm";
 		_header = new Header(this) { Name = "JitAsmHeader", Dock = DockType.Top };
-		Refresh = new ActionButton { Name = "Refresh", Icon = Codicon.Refresh, Dock = DockType.Right, Action = refresh };
-		_header.AddChild(Refresh);
+		_tabs = new TabBar(["Assembly", "Lowered C#"]) { Dock = DockType.Left, Changed = index => select(index == 1) };
+		_copy = new ActionButton { Name = "Copy", Icon = Codicon.Copy, Dock = DockType.Right, Action = Copy };
+		_refresh = new ActionButton { Name = "Refresh", Icon = Codicon.Refresh, Dock = DockType.Right, Action = refresh };
+		_header.AddChild(_tabs);
+		_header.AddChild(_refresh);
+		_header.AddChild(_copy);
 		_list = new ListPanel { Name = "JitAsmRows", Dock = DockType.Fill, RowHeight = RowSize, RowPainter = PaintRow, Activated = Activate };
 		AddChild(_header);
 		AddChild(_list);
 	}
 
-	private ActionButton Refresh { get; }
+	public override string Title => "Compiled Output";
 
-	public override string Title => "JIT Assembly";
+	public bool ShowLowered {
+		get => _tabs.Selected == 1;
+		set => _tabs.Selected = value ? 1 : 0;
+	}
 
 	public override Codicon Icon => Codicon.FileBinary;
 
@@ -63,10 +76,11 @@ public sealed class JitAsmPane : EditorPane
 
 	public void SetResult(AsmResult result, Func<int, string> source) {
 		_failed = result.Error is not null;
-		_status = result.Error ?? Path.GetFileName(_path);
+		_status = result.Error ?? string.Empty;
 
 		if (!_failed) {
 			_methods = result.Methods;
+			_lowered = result.Lowered;
 			_source = source;
 			_colors.Clear();
 			Rebuild();
@@ -79,6 +93,8 @@ public sealed class JitAsmPane : EditorPane
 	private void Rebuild() {
 		_rows.Clear();
 
+		foreach (string line in _lowered ?? []) _rows.Add(new AsmRow(AsmRowKind.Code, line.Replace("\t", "    ")));
+
 		foreach (AsmMethod method in _methods) _rows.AddRange(AsmListing.Build(method, _source, _inlining));
 
 		_list.SetCount(_rows.Count);
@@ -87,10 +103,24 @@ public sealed class JitAsmPane : EditorPane
 	public override void PerformLayout() {
 		float scale = Scale;
 		_header.SetSize(Wide, HeaderHeight * scale);
-		Refresh.SetSize(22f * scale, 22f * scale);
-		Refresh.DockMargin = new Thickness(0f, 4f * scale, 8f * scale, 4f * scale);
+		_tabs.SetSize(_tabs.PreferredWidth, HeaderHeight * scale);
+
+		foreach (ActionButton button in (ReadOnlySpan<ActionButton>)[_copy, _refresh]) {
+			button.SetSize(22f * scale, 22f * scale);
+			button.DockMargin = new Thickness(0f, 4f * scale, 6f * scale, 5f * scale);
+		}
+
 		base.PerformLayout();
 	}
+
+	private void Copy() => Clipboard.SetText(string.Join('\n', _rows.Select(static row => row.Kind switch {
+		AsmRowKind.Code => row.Text,
+		AsmRowKind.Method => $"; {row.Text}  {row.Detail}",
+		AsmRowKind.Source => $"; {row.Line}: {row.Text}",
+		AsmRowKind.Label => row.Text + ":",
+		AsmRowKind.Instruction => $"    {row.Text,-10} {row.Detail}".TrimEnd(),
+		_ => $"; {row.Text} {row.Detail}".TrimEnd(),
+	})));
 
 	private void Activate(int index) {
 		if ((uint)index >= (uint)_rows.Count) return;
@@ -153,6 +183,10 @@ public sealed class JitAsmPane : EditorPane
 
 			case AsmRowKind.Note:
 				painter.DrawText(ui, row.Text, x + iconSize + (Gap * scale), uiBaseline, Theme.DescriptionForeground);
+				break;
+
+			case AsmRowKind.Code:
+				DrawSource(painter, code, row.Text, x, baseline);
 				break;
 
 			case AsmRowKind.Source:
@@ -243,9 +277,9 @@ public sealed class JitAsmPane : EditorPane
 			float scale = Scale;
 			ITextFont font = painter.GetUi();
 			float baseline = ScreenY + ((Tall - font.GetLineHeight()) / 2f) + font.GetBaseline();
-			float x = ScreenX + (Inset * scale);
+			float x = ScreenX + owner._tabs.Wide + (Inset * scale);
 
-			painter.PushClip(ScreenX, ScreenY, Math.Max(0f, Wide - (40f * scale)), Tall);
+			painter.PushClip(ScreenX, ScreenY, Math.Max(0f, Wide - (64f * scale)), Tall);
 
 			if (owner._failed) {
 				float iconSize = Metrics.IconSize * scale;

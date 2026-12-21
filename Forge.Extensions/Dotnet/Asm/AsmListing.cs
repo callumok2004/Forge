@@ -12,6 +12,7 @@ public enum AsmRowKind
 	Label,
 	Instruction,
 	Note,
+	Code,
 }
 
 public readonly record struct AsmRow(AsmRowKind Kind, string Text, string Detail = "", int Offset = -1, int Line = 0, bool Good = false);

@@ -5,6 +5,8 @@ using System.Reflection.PortableExecutable;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 
+using Forge.JitDump;
+
 string target = args[0];
 string document = args[1];
 int line = int.Parse(args[2]);
@@ -41,9 +43,16 @@ Body? main = bodies.Where(body => !body.Constructor && body.First <= line && bod
 
 if (main is null) return 3;
 
+Body[] selected = [.. bodies.Where(body => body == main || (!body.Constructor && body.First >= main.First && body.Last <= main.Last)).OrderBy(body => body == main ? 0 : 1).ThenBy(static body => body.First)];
+
+if (args is [.., "lower"]) {
+	Lowering.Write(target, [.. selected.Select(static body => body.Token)], metadata, symbols, output);
+	return 0;
+}
+
 Assembly assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(target);
 
-foreach (Body body in bodies.Where(body => body == main || (!body.Constructor && body.First >= main.First && body.Last <= main.Last)).OrderBy(body => body == main ? 0 : 1).ThenBy(static body => body.First)) {
+foreach (Body body in selected) {
 	MethodBase method = assembly.ManifestModule.ResolveMethod(body.Token)!;
 	string error = string.Empty;
 

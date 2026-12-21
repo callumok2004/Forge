@@ -6,5 +6,11 @@
 		<PlatformTarget>AnyCPU</PlatformTarget>
 		<UseAppHost>false</UseAppHost>
 		<DebugType>none</DebugType>
+		<Nullable>annotations</Nullable>
+		<SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="ICSharpCode.Decompiler" />
+	</ItemGroup>
 </Project>
