@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Forge.Extensions.Dotnet.Server.Features;
 
-public readonly record struct HiddenAllocation(int Line, string Kind, string? Detail, bool InLoop);
+public readonly record struct HiddenAllocation(int Line, string Kind, string? Detail, bool InLoop, int? Bytes = null, bool Fixable = false);
 
 public sealed class AllocationRequests(RoslynLanguageClient client)
 {
@@ -14,7 +14,7 @@ public sealed class AllocationRequests(RoslynLanguageClient client)
 		foreach (JsonNode? entry in entries) {
 			if (entry?["line"] is not { } line || entry["kind"] is not { } kind) continue;
 
-			found.Add(new HiddenAllocation(line.GetValue<int>(), kind.GetValue<string>(), entry["detail"]?.GetValue<string>(), entry["inLoop"]?.GetValue<bool>() ?? false));
+			found.Add(new HiddenAllocation(line.GetValue<int>(), kind.GetValue<string>(), entry["detail"]?.GetValue<string>(), entry["inLoop"]?.GetValue<bool>() ?? false, entry["bytes"]?.GetValue<int>(), entry["fixable"]?.GetValue<bool>() ?? false));
 		}
 
 		return found;

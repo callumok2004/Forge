@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 using Forge.Common.Editor;
@@ -78,6 +79,18 @@ public sealed class AllocationHints(AllocationRequests requests, DotnetSettings 
 
 		foreach (IGrouping<int, HiddenAllocation> line in found.GroupBy(static allocation => allocation.Line)) {
 			StringBuilder text = new("allocates ");
+			int bytes = line.Sum(static allocation => allocation.Bytes ?? 0);
+
+			if (bytes > 0) {
+				if (line.Any(static allocation => allocation.Kind == "closure")) text.Append('~');
+
+				text.Append(bytes.ToString("N0", CultureInfo.InvariantCulture));
+
+				if (line.Any(static allocation => allocation.Bytes is null)) text.Append('+');
+
+				text.Append(" B: ");
+			}
+
 			int start = text.Length;
 
 			foreach (IGrouping<string, HiddenAllocation> kind in line.GroupBy(static allocation => allocation.Kind)) {
@@ -90,6 +103,7 @@ public sealed class AllocationHints(AllocationRequests requests, DotnetSettings 
 			bool loop = line.Any(static allocation => allocation.InLoop);
 
 			if (loop) text.Append(", every loop");
+			if (line.Any(static allocation => allocation.Fixable)) text.Append(" (Ctrl+. to fix)");
 
 			hints[line.Key] = new LineHint(text.ToString(), false, loop ? Theme.WarningForeground.WithAlpha(LoopAlpha) : null);
 		}
@@ -103,7 +117,7 @@ public sealed class AllocationHints(AllocationRequests requests, DotnetSettings 
 		"delegate" => "a delegate",
 		"enumerator" => "an enumerator",
 		"params array" => "a params array",
-		"string" => "a string",
+		"string" => "a string (2 B/char)",
 		"LINQ" => $"in LINQ {details}",
 		_ => kind,
 	};
