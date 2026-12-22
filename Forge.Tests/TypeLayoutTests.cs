@@ -88,6 +88,15 @@ public class TypeLayoutTests
 	}
 
 	[Fact]
+	public async Task StaticClassesHaveNoObjects() {
+		const string source = "static class Empty\n{\n\tstatic int count;\n}";
+		LayoutEngine engine = new(null, _ => source, _ => true);
+		List<DeclarationLayout> found = await engine.LayoutsInAsync(Path, CancellationToken.None);
+
+		Assert.Empty(TypeLayoutFeature.BuildHints(found, engine.Document(Path)!, true));
+	}
+
+	[Fact]
 	public async Task TableParsesIntoHeaderRowsAndRules() {
 		string table = TypeLayoutFeature.Table(await Single("struct Mixed { byte a; long b; byte c; }"));
 		List<MarkdownBlock> blocks = HoverMarkdown.Parse(table);

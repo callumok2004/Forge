@@ -90,6 +90,8 @@ public sealed class TypeLayoutFeature(LayoutEngine engine, DotnetSettings settin
 		Dictionary<int, LineHint> hints = [];
 
 		foreach ((TypeDeclaration declaration, _, TypeLayout layout) in entries) {
+			if (declaration.Modifiers.Contains("static")) continue;
+
 			hints.TryAdd(info.LineOf(declaration.NameOffset), new LineHint(Summary(layout), false));
 
 			if (!showFields || layout.Kind == LayoutKind.Enum) continue;
