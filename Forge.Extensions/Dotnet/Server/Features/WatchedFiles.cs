@@ -58,23 +58,36 @@ public sealed class WatchedFiles(RoslynLanguageClient client) : IDisposable
 	private void Queue(string path, int kind) {
 		if (!Relevant(path)) return;
 
-		lock (_sync) _pending[path] = _pending.TryGetValue(path, out int previous) && previous == Created && kind == Changed ? Created : kind;
+		lock (_sync) {
+			if (Merge(_pending.GetValueOrDefault(path), kind) is var merged and not 0) _pending[path] = merged;
+			else _pending.Remove(path);
+		}
 
 		_flush?.Change(CoalesceMilliseconds, Timeout.Infinite);
-
-		if (kind != Changed && path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) _reload?.Change(ReloadMilliseconds, Timeout.Infinite);
 	}
+
+	internal static int Merge(int previous, int next) => (previous, next) switch {
+		(Created, Changed) => Created,
+		(Created, Deleted) => 0,
+		(Deleted, Created) => Changed,
+		_ => next,
+	};
 
 	private void Flush() {
 		JsonArray changes = [];
+		bool reload = false;
 
 		lock (_sync) {
-			foreach ((string path, int kind) in _pending) changes.Add(new JsonObject { ["uri"] = RoslynLanguageClient.ToUri(path), ["type"] = kind });
+			foreach ((string path, int kind) in _pending) {
+				changes.Add(new JsonObject { ["uri"] = RoslynLanguageClient.ToUri(path), ["type"] = kind });
+				reload |= kind != Changed && path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase);
+			}
 
 			_pending.Clear();
 		}
 
 		if (changes.Count > 0) client.Notify("workspace/didChangeWatchedFiles", new JsonObject { ["changes"] = changes });
+		if (reload) _reload?.Change(ReloadMilliseconds, Timeout.Infinite);
 	}
 
 	private void Reopen() {
