@@ -15,6 +15,7 @@ public sealed class WorkspaceCommands(RoslynLanguageClient server, DiagnosticsCo
 		commands.Register(new Command("dotnet.restore.project", "Restore Project", ".NET", RestoreProject));
 		commands.Register(new Command("dotnet.restore.all", "Restore All Projects", ".NET", host => Restore(host, [])));
 		commands.Register(new Command("csharp.rerunSourceGenerators", "Rerun Source Generators", "C#", _ => server.Workspace.RefreshSourceGenerators(force: true)));
+		commands.Register(new Command("csharp.showOutputWindow", "Show Output", "C#", output.Show));
 	}
 
 	public void Attach(ICommandHost host) {
