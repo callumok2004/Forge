@@ -26,8 +26,11 @@ public sealed class WorkspaceEditApplier(Workbench workbench)
 	private bool ApplyEdits(string path, IReadOnlyList<HostTextEdit> edits, bool save) {
 		if (edits.Count == 0) return true;
 
-		if (workbench.FindDocument(PathKey.Normalize(path)) is { } document) {
+		if ((workbench.FindDocument(PathKey.Normalize(path)) ?? workbench.DiffSource(PathKey.Normalize(path))) is { } document) {
 			bool wasClean = !document.IsDirty();
+
+			if (document.ReloadIfChangedOnDisk()) return false;
+
 			DocumentEdits.Apply(document.Buffer, edits, out int earliest, out int delta);
 
 			if (earliest != int.MaxValue) {

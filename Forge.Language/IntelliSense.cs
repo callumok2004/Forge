@@ -316,10 +316,12 @@ public sealed class IntelliSense(IEditorHost workbench, Action refresh) : IIntel
 			if (await features.ResolveCompletionAsync(index).ConfigureAwait(false) is not
 				{ AdditionalEdits.Count: > 0 } detail) return;
 
-			if (document.GetBuffer().Version != version) return;
+			Ui.Post(() => {
+				if (document.GetBuffer().Version != version) return;
 
-			ApplyEdits(document, detail.AdditionalEdits, view);
-			refresh();
+				ApplyEdits(document, detail.AdditionalEdits, view);
+				refresh();
+			});
 		});
 	}
 

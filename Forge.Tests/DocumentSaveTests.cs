@@ -23,6 +23,102 @@ public class DocumentSaveTests
 		}
 	}
 
+	private static void WithFile(string text, Action<string, Document> test) {
+		string path = Path.Combine(Path.GetTempPath(), $"forge-save-{Guid.NewGuid():N}.txt");
+
+		try {
+			File.WriteAllText(path, text);
+			test(path, Document.Open(path));
+		}
+		finally {
+			File.Delete(path);
+		}
+	}
+
+	private static void WriteNewer(string path, string text) {
+		File.WriteAllText(path, text);
+		File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(5));
+	}
+
+	[Fact]
+	public void SavingDoesNotOverwriteNewerFile() => WithFile("one", static (path, document) => {
+		document.Buffer.Insert(0, "mine ");
+		WriteNewer(path, "two");
+
+		Assert.True(document.ConflictsWithDisk());
+		Assert.False(document.Save());
+		Assert.Equal("two", File.ReadAllText(path));
+		Assert.True(document.IsDirty());
+
+		Assert.True(document.Save(overwrite: true));
+		Assert.Equal("mine one", File.ReadAllText(path));
+		Assert.False(document.ConflictsWithDisk());
+	});
+
+	[Fact]
+	public void SavingCleanDocumentTakesNewerFile() => WithFile("one", static (path, document) => {
+		WriteNewer(path, "two");
+
+		Assert.True(document.Save());
+		Assert.Equal("two", File.ReadAllText(path));
+		Assert.Equal("two", document.Buffer.GetText());
+	});
+
+	[Fact]
+	public void NewerFileWithSameTextIsNoConflict() => WithFile("one", static (path, document) => {
+		document.Buffer.Insert(0, "mine ");
+		WriteNewer(path, "mine one");
+
+		Assert.True(document.Save());
+	});
+
+	[Fact]
+	public void ReloadingFromDiskIsNeverDirty() => WithFile("one", static (path, document) => {
+		bool dirty = false;
+		document.Buffer.Changed += (_, _) => dirty |= document.IsDirty();
+		WriteNewer(path, "two");
+
+		Assert.True(document.ReloadIfChangedOnDisk());
+		Assert.False(dirty);
+		Assert.False(document.IsDirty());
+	});
+
+	[Fact]
+	public void FormattingAloneDoesNotStopReloading() => WithFile("one", static (path, document) => {
+		document.Buffer.Insert(0, " ");
+		document.MarkUntouched();
+		WriteNewer(path, "two");
+
+		Assert.True(document.Save());
+		Assert.Equal("two", File.ReadAllText(path));
+		Assert.Equal("two", document.Buffer.GetText());
+
+		document.Buffer.Insert(0, "mine ");
+		Assert.True(document.HasUserChanges());
+	});
+
+	[Fact]
+	public void SameEditInTabAndOnDiskIsClean() => WithFile("one", static (path, document) => {
+		document.Buffer.Insert(3, " two");
+		WriteNewer(path, "one two");
+		document.ReloadIfChangedOnDisk();
+		Assert.False(document.IsDirty());
+
+		WriteNewer(path, "one two three");
+		File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(9));
+		Assert.True(document.ReloadIfChangedOnDisk());
+		Assert.Equal("one two three", document.Buffer.GetText());
+	});
+
+	[Fact]
+	public void RevertDropsChanges() => WithFile("one", static (_, document) => {
+		document.Buffer.Insert(0, "mine ");
+		document.Revert();
+
+		Assert.Equal("one", document.Buffer.GetText());
+		Assert.False(document.IsDirty());
+	});
+
 	[Fact]
 	public void UndoingBackToSavedStateIsClean() {
 		Document document = Document.Untitled("x", "hello");

@@ -622,6 +622,7 @@ async function openDocument(target) {
 
 		const document = trackDocument(new TextDocument(uri, result.text, result.languageId, result.version));
 		document.isDirty = result.isDirty === true;
+		if (result.isOpen !== true) detach(document);
 		emitter("workspace.onDidOpenTextDocument").fire(document);
 		return document;
 	}
@@ -632,6 +633,40 @@ async function openDocument(target) {
 	return document;
 }
 
+const detachedLifetime = 3 * 60 * 1000;
+
+function detach(document) {
+	document._detached = setTimeout(() => {
+		documents.delete(document.uri.toString());
+		document.isClosed = true;
+		emitter("workspace.onDidCloseTextDocument").fire(document);
+	}, detachedLifetime);
+	document._detached.unref?.();
+}
+
+function attach(document) {
+	clearTimeout(document._detached);
+	document._detached = undefined;
+}
+
+async function refreshDetached(document) {
+	const text = document.getText();
+	const result = await call("documents/open", { uri: document.uri.toJSON() });
+	if (!document._detached) return !document.isClosed && document.getText() === text;
+	if (!result) return false;
+
+	const current = result.text === text;
+
+	if (!current) {
+		const event = document._applyChanges([{ offset: 0, length: text.length, text: result.text }], result.version);
+		document.isDirty = result.isDirty === true;
+		emitter("workspace.onDidChangeTextDocument").fire(event);
+	}
+
+	document.version = result.version;
+	return current;
+}
+
 const documentHandlers = {
 	"documents/opened": params => {
 		const uri = Uri.revive(params.uri);
@@ -639,6 +674,7 @@ const documentHandlers = {
 		const existing = documents.get(key);
 
 		if (existing && !existing.isClosed) {
+			attach(existing);
 			if (existing.getText() !== params.text) existing._setText(params.text);
 			existing.version = params.version ?? existing.version;
 			existing.isDirty = params.isDirty === true;
@@ -666,6 +702,7 @@ const documentHandlers = {
 		const document = documents.get(key);
 		if (!document) return null;
 
+		attach(document);
 		document.isClosed = true;
 		documents.delete(key);
 		emitter("workspace.onDidCloseTextDocument").fire(document);
@@ -1628,6 +1665,7 @@ const workspace = {
 	async applyEdit(edit) {
 		const files = edit._files ?? [];
 		const plain = [];
+		const versions = new Map(edit.entries().map(([uri]) => findDocument(uri)).map(document => [document, document?.version]));
 
 		for (const operation of files) {
 			if (operation.kind === "create") await fs.writeFile(operation.uri, new Uint8Array());
@@ -1648,7 +1686,14 @@ const workspace = {
 				continue;
 			}
 
-			plain.push({ uri: uri.toJSON(), edits: edits.map(entry => ({ range: toPlain(entry.range), newText: entry.newText })) });
+			let version = versions.get(document);
+
+			if (document?._detached) {
+				if (!await refreshDetached(document)) return false;
+				version = document.version;
+			}
+
+			plain.push({ uri: uri.toJSON(), version, edits: edits.map(entry => ({ range: toPlain(entry.range), newText: entry.newText })) });
 		}
 
 		if (plain.length === 0) return true;

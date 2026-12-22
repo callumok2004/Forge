@@ -868,7 +868,7 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 	public Document? OpenDiffTab(string path, string originalKey, string title, bool preview) => AsPreview(preview, () => OpenDiffTab(path, originalKey, title));
 
 	public Document? OpenDiffTab(string path, string originalKey, string title) {
-		if (FindDocument(path) is not { } source) {
+		if ((FindDocument(path) ?? DiffSource(path)) is not { } source) {
 			try {
 				source = Document.Open(path);
 			}
@@ -1044,7 +1044,7 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 		}
 	}
 
-	private Document? DiffSource(string path) {
+	public Document? DiffSource(string path) {
 		foreach (Document document in AllDocuments) {
 			if (document.Source is { } source && string.Equals(source.Path, path, StringComparison.OrdinalIgnoreCase)) {
 				source.ReloadIfChangedOnDisk();
@@ -1397,8 +1397,8 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 		}
 	}
 
-	public void CompareFiles(string original, string modified) {
-		string name = System.IO.Path.GetFileName(original) + " ↔ " + System.IO.Path.GetFileName(modified);
+	public void CompareFiles(string original, string modified, string? title = null) {
+		string name = title ?? System.IO.Path.GetFileName(original) + " ↔ " + System.IO.Path.GetFileName(modified);
 		float previousLineHeight = ActiveView?.LastLineHeight ?? 0f;
 		float previousViewport = ActiveView?.LastViewportHeight ?? 0f;
 
@@ -1490,6 +1490,8 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 		foreach (Document document in AllDocuments.Reverse().ToArray()) {
 			if ((only is not null && !ReferenceEquals(document, only) && !ReferenceEquals(document.Source, only)) || !document.IsDirty() || document.SourcePath is null) continue;
 
+			if (_conflicted.Contains(document.Source ?? document) && document.ConflictsWithDisk()) continue;
+
 			Save(document, participants: false);
 		}
 	}
@@ -1513,12 +1515,9 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 	}
 
 	public void RevertActive() {
-		if (ActiveDocument is not { Path: { } path } document || !File.Exists(path)) return;
+		if (ActiveDocument is not { } document) return;
 
-		document.Buffer.BeginEdit();
-		document.Buffer.Replace(0, document.Buffer.Length, File.ReadAllText(path));
-		document.Buffer.EndEdit();
-		document.MarkSaved();
+		(document.Source ?? document).Revert();
 		ActiveDocumentChanged?.Invoke();
 	}
 
@@ -1541,11 +1540,17 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 
 		if (document.Path is null && document.Source is null) return Task.FromResult(SaveUntitled?.Invoke(document) ?? false);
 
+		(document.Source ?? document).ReloadIfChangedOnDisk();
+
 		if (!participants) return Task.FromResult(SaveActive(participants: false));
 
 		if (_formatting.TryGetValue(document, out TaskCompletionSource<bool>? pending)) return pending.Task;
 
+		bool untouched = !document.HasUserChanges();
+
 		if (WillSave is { } willSave && document.Path is not null) EditActiveDocument(willSave);
+
+		if (untouched) document.MarkUntouched();
 
 		return FormatBeforeSave(document) is { } formatting ? formatting : Task.FromResult(CommitActive(participants: true));
 	}
@@ -1601,9 +1606,14 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 
 	private bool FinishFormatBeforeSave(Document document, int version, IReadOnlyList<HostTextEdit> edits) {
 		_formatting.Remove(document);
+		document.ReloadIfChangedOnDisk();
 
 		return With(document, () => {
+			bool untouched = !document.HasUserChanges();
+
 			if (edits.Count > 0 && document.Buffer.Version == version) ApplyFormatting(ActiveIndex, edits);
+
+			if (untouched) document.MarkUntouched();
 
 			return CommitActive(participants: true);
 		}, document.Save);
@@ -1647,11 +1657,33 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 		Publish(document);
 	}
 
-	private bool CommitActive(bool participants) {
+	private readonly HashSet<Document> _conflicted = [];
+
+	private void ReportSaveConflict(Document document) {
+		_conflicted.Add(document.Source ?? document);
+
+		if (document.SourcePath is not { } path) return;
+
+		string name = System.IO.Path.GetFileName(path);
+
+		Notifications.Show(MessageSeverity.Error, $"Failed to save '{name}': The content of the file is newer. Please compare your version with the file contents or overwrite the content of the file with your changes.", ["Compare", "Overwrite"], chosen => {
+			if (chosen == 0) CompareFiles(path, path, $"{name} (in file) ↔ {name} (in Forge) - Resolve save conflict");
+			else if (chosen == 1) With(document, () => CommitActive(participants: true, overwrite: true), () => document.Save(overwrite: true));
+		});
+	}
+
+	private bool CommitActive(bool participants, bool overwrite = false) {
 		if (participants && ActiveDocument is { } saving) DocumentSaving?.Invoke(saving);
 
-		if (ActiveDocument is not { } document || !document.Save()) return false;
+		if (ActiveDocument is not { } document) return false;
 
+		if (!document.Save(overwrite || Settings.Current.GetString("files.saveConflictResolution", ExtensionHostSync.LanguageOf(document)) == "overwriteFileOnDisk")) {
+			if (document.HasUserChanges() && document.ConflictsWithDisk()) ReportSaveConflict(document);
+
+			return false;
+		}
+
+		_conflicted.Remove(document.Source ?? document);
 		DocumentSaved?.Invoke(document);
 
 		if (document.Path is { } savedPath && _documentObservers.Length > 0) PublishDocument(DocumentEvent.Saved, savedPath, document.Buffer.GetText());

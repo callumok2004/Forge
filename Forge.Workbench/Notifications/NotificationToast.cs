@@ -24,6 +24,8 @@ public sealed class NotificationToast : Panel
 	private readonly List<PrimaryButton> _buttons = [];
 	private readonly MessageSeverity _severity;
 
+	public string Message => _text;
+
 	public NotificationToast(MessageSeverity severity, string message, IReadOnlyList<string> actions, Action<int>? chosen) {
 		_severity = severity;
 		Name = "NotificationToast";

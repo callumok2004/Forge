@@ -19,6 +19,8 @@ public sealed class NotificationToasts : Panel
 	public void Show(MessageSeverity severity, string message, IReadOnlyList<string> actions, Action<int>? chosen) {
 		NotificationToast toast = new(severity, message, actions, chosen) { Dismissed = Remove };
 
+		if (_toasts.Find(shown => shown.Toast.Message == message).Toast is { } duplicate) Remove(duplicate);
+
 		_toasts.Add((toast, toast.Sticky ? long.MaxValue : Environment.TickCount64 + TimeoutMilliseconds));
 		AddChild(toast);
 

@@ -11,7 +11,7 @@ public sealed class Document : IDocument
 
 	public TextBuffer GetBuffer() => Buffer;
 
-	public bool IsDirty() => Source?.IsDirty() ?? Buffer.State != _savedState;
+	public bool IsDirty() => Source?.IsDirty() ?? (!_reloading && Buffer.State != _savedState);
 
 	public void MarkSaved() {
 		if (Source is { } source) source.MarkSaved();
@@ -25,6 +25,8 @@ public sealed class Document : IDocument
 	public static Document DiffOf(Document source, string uri, string name) => new(null, name, source.Buffer) { VirtualUri = uri, Source = source };
 
 	private int _savedState;
+	private int _untouchedState = int.MinValue;
+	private bool _reloading;
 
 	private Document(string? path, string name, TextBuffer buffer) {
 		Path = path;
@@ -40,8 +42,9 @@ public sealed class Document : IDocument
 	public TextBuffer Buffer { get; }
 
 	public static Document Open(string path) {
+		DateTime stamp = Stamp(path);
 		TextBuffer buffer = TextLoader.Load(path);
-		return new Document(path, System.IO.Path.GetFileName(path), buffer) { DiskStamp = Stamp(path) };
+		return new Document(path, System.IO.Path.GetFileName(path), buffer) { DiskStamp = stamp };
 	}
 
 	public static Document Untitled(string name, string text) => new(null, name, new TextBuffer(text));
@@ -61,30 +64,67 @@ public sealed class Document : IDocument
 		}
 	}
 
+	public bool HasUserChanges() => Source?.HasUserChanges() ?? (IsDirty() && Buffer.State != _untouchedState);
+
+	public void MarkUntouched() {
+		if (Source is { } source) source.MarkUntouched();
+		else _untouchedState = Buffer.State;
+	}
+
 	public bool ReloadIfChangedOnDisk() {
-		if (Path is not { } path || IsDirty()) return false;
+		if (Path is not { } path || Stamp(path) == DiskStamp) return false;
 
-		DateTime stamp = Stamp(path);
+		if (!HasUserChanges()) return Load(path);
 
-		if (stamp == default || stamp == DiskStamp) return false;
+		if (!ConflictsWithDisk()) _savedState = Buffer.State;
 
-		string text;
+		return false;
+	}
 
-		try {
-			text = TextLoader.Load(path).GetText();
-		}
-		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
-			return false;
-		}
+	public bool Revert() => Path is { } path && Load(path);
+
+	private bool Load(string path) {
+		if (ReadDisk(path, out DateTime stamp) is not { } text) return false;
 
 		DiskStamp = stamp;
 		string current = Buffer.GetText();
+		bool changed = !string.Equals(current, text, StringComparison.Ordinal);
 
-		if (string.Equals(current, text, StringComparison.Ordinal)) return false;
+		if (changed) {
+			_reloading = true;
 
-		Buffer.ReplaceChanged(current, text);
+			try {
+				Buffer.ReplaceChanged(current, text);
+			}
+			finally {
+				_reloading = false;
+			}
+		}
+
 		_savedState = Buffer.State;
-		return true;
+		return changed;
+	}
+
+	private static string? ReadDisk(string path, out DateTime stamp) {
+		stamp = Stamp(path);
+
+		try {
+			return TextLoader.Load(path).GetText();
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
+			return null;
+		}
+	}
+
+	public bool ConflictsWithDisk() {
+		if (Source is { } source) return source.ConflictsWithDisk();
+
+		if (Path is not { } path || Stamp(path) == DiskStamp || ReadDisk(path, out DateTime stamp) is not { } text) return false;
+
+		if (!string.Equals(text, Buffer.GetText(), StringComparison.Ordinal)) return true;
+
+		DiskStamp = stamp;
+		return false;
 	}
 
 	public string? DiffOriginalUri { get; set; }
@@ -93,10 +133,18 @@ public sealed class Document : IDocument
 
 	public Func<string, bool>? SaveHandler { get; set; }
 
-	public bool Save() {
-		if (Source is { } source) return source.Save();
+	public bool Save() => Save(overwrite: false);
 
-		if (Path is not null) return SaveAs(Path);
+	public bool Save(bool overwrite) {
+		if (Source is { } source) return source.Save(overwrite);
+
+		if (Path is not null) {
+			if (overwrite) return SaveAs(Path);
+
+			if (!ConflictsWithDisk() && Write(Path, expectUnchanged: true)) return true;
+
+			return !HasUserChanges() && ReloadIfChangedOnDisk();
+		}
 
 		if (SaveHandler is not { } handler || !handler(Buffer.GetText())) return false;
 
@@ -110,12 +158,22 @@ public sealed class Document : IDocument
 		DiskStamp = Stamp(path);
 	}
 
-	public bool SaveAs(string path) {
+	public bool SaveAs(string path) => Write(path, expectUnchanged: false);
+
+	private bool Write(string path, bool expectUnchanged) {
 		string temporary = path + ".forge-tmp";
+		DateTime stamp;
 
 		try {
 			using (StreamWriter writer = new(temporary, append: false, Buffer.Encoding)) {
 				WriteTo(writer);
+			}
+
+			stamp = Stamp(temporary);
+
+			if (expectUnchanged && Stamp(path) is var current && current != default && current != DiskStamp) {
+				TryDelete(temporary);
+				return false;
 			}
 
 			File.Move(temporary, path, overwrite: true);
@@ -132,7 +190,7 @@ public sealed class Document : IDocument
 		Path = path;
 		Name = System.IO.Path.GetFileName(path);
 		_savedState = Buffer.State;
-		DiskStamp = Stamp(path);
+		DiskStamp = stamp;
 		return true;
 	}
 

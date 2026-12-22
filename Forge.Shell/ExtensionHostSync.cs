@@ -402,7 +402,7 @@ public sealed class ExtensionHostSync
 		Task<bool>? saving = null;
 
 		await OnUi(() => {
-			if (FindDocument(parameters?["uri"]) is { } document) saving = _workbench.SaveExplicit(document, participants: true);
+			if (FindShared(parameters?["uri"]) is { } document) saving = _workbench.SaveExplicit(document, participants: true);
 
 			return null;
 		}).ConfigureAwait(false);
@@ -486,11 +486,13 @@ public sealed class ExtensionHostSync
 		}
 	}
 
+	private Document? FindShared(JsonNode? uri) => FindDocument(uri) ?? (uri is not null && Scheme(uri) == "file" ? _workbench.DiffSource(FsPath(uri)) : null);
+
 	private JsonNode? OpenDocument(JsonNode? parameters) {
 		if (parameters?["uri"] is not { } uri) return null;
 
-		if (FindDocument(uri) is { } open) {
-			return new JsonObject { ["text"] = open.Buffer.GetText(), ["languageId"] = LanguageOf(open), ["version"] = open.Buffer.Version, ["isDirty"] = open.IsDirty() };
+		if (FindShared(uri) is { } open) {
+			return new JsonObject { ["isOpen"] = FindDocument(uri) is not null, ["text"] = open.Buffer.GetText(), ["languageId"] = LanguageOf(open), ["version"] = open.Buffer.Version, ["isDirty"] = open.IsDirty() };
 		}
 
 		if (Scheme(uri) != "file") return null;
@@ -587,10 +589,13 @@ public sealed class ExtensionHostSync
 	private JsonNode? ApplyEdit(JsonNode? parameters) {
 		if (parameters?["entries"] is not JsonArray entries) return false;
 
+		foreach (JsonNode? entry in entries)
+			if (entry?["version"]?.GetValue<int>() is { } version && FindShared(entry["uri"]) is { } open && open.Buffer.Version != version) return false;
+
 		foreach (JsonNode? entry in entries) {
 			if (entry?["uri"] is not { } uri || entry["edits"] is not JsonArray edits) continue;
 
-			Document? document = FindDocument(uri);
+			Document? document = FindShared(uri);
 
 			if (document is null && Scheme(uri) == "file") {
 				_workbench.OpenFile(FsPath(uri));
