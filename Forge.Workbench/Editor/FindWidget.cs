@@ -318,6 +318,19 @@ public sealed class FindWidget : Panel
 		Reveal(false);
 	}
 
+	public void SelectAllMatches() {
+		if (View?.Invoke() is not { } view) return;
+
+		FindModel all = new() { Limit = int.MaxValue };
+		all.Update(view.Snapshot, _find.GetString(), Options, _scope);
+
+		if (all.Matches.Count == 0) return;
+
+		view.SelectMatches([.. all.Matches]);
+		Sync(view);
+		Repaint();
+	}
+
 	private string CountText() {
 		if (_find.Text.IsEmpty) return "No results";
 

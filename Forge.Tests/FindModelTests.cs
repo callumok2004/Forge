@@ -18,6 +18,39 @@ public class FindModelTests
 		Assert.Equal([0, 16], model.Matches.Select(static match => match.Start));
 	}
 
+	private static TextView SelectAll(string text, string query, int caret = 0) {
+		TextView view = new(new TextBuffer(text), null);
+		view.MoveTo(caret, extend: false);
+		view.SelectMatches([.. Find(text, query, new FindOptions(false, false, false)).Matches]);
+		return view;
+	}
+
+	[Fact]
+	public void SelectedMatchesAreCopiedOnePerLine() {
+		TextView view = SelectAll("Foo a\nb foo\nfOO", "foo");
+
+		Assert.Equal(3, view.SelectedMatches.Length);
+		Assert.Equal(["Foo", "foo", "fOO"], view.CopyText().Split('\n', StringSplitOptions.TrimEntries));
+	}
+
+	[Fact]
+	public void MovingTheCaretForgetsSelectedMatches() {
+		TextView view = SelectAll("foo foo", "foo");
+		view.MoveTo(2, extend: false);
+
+		Assert.True(view.SelectedMatches.IsEmpty);
+	}
+
+	[Fact]
+	public void DeletingSelectedMatchesIsOneUndo() {
+		TextView view = SelectAll("foo a foo b", "foo");
+		view.Backspace();
+		Assert.Equal(" a  b", view.Snapshot.GetText());
+
+		view.Undo();
+		Assert.Equal("foo a foo b", view.Snapshot.GetText());
+	}
+
 	[Fact]
 	public void MatchCaseIsRespected() {
 		Assert.Equal(2, Find("Foo foo", "foo", new FindOptions(false, false, false)).Matches.Count);

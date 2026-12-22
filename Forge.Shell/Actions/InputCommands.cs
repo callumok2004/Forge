@@ -34,6 +34,11 @@ public static class InputCommands
 		Add("editor.action.replaceOne", "Replace", "Editor", "Enter|Ctrl+Shift+1", ReplaceInput, workbench.Find.ReplaceOne);
 		Add("editor.action.replaceAll", "Replace All", "Editor", "Ctrl+Alt+Enter", FindOpen, workbench.Find.ReplaceAll);
 
+		Add("editor.action.selectAllMatches", "Select All Occurrences of Find Match", "Editor", "Alt+Enter", FindOpen, () => {
+			workbench.Find.SelectAllMatches();
+			workbench.FocusEditor?.Invoke();
+		});
+
 		Add("toggleFindCaseSensitive", "Toggle Match Case", "Editor", "Alt+C", FindOpen, workbench.Find.ToggleMatchCase);
 		Add("toggleFindWholeWord", "Toggle Match Whole Word", "Editor", "Alt+W", FindOpen, workbench.Find.ToggleWholeWord);
 		Add("toggleFindRegex", "Toggle Use Regular Expression", "Editor", "Alt+R", FindOpen, workbench.Find.ToggleRegex);

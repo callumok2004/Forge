@@ -1,3 +1,4 @@
+using System.Text;
 using Forge.Common.Commands;
 using Forge.Common.Editor;
 using Forge.Common.Git;
@@ -1039,6 +1040,8 @@ public sealed partial class TextView : ITextView
 	#endregion
 
 	public void Backspace() {
+		if (DeleteSelectedMatches()) return;
+
 		if (HasSelection) {
 			DeleteSelection();
 			return;
@@ -1072,6 +1075,8 @@ public sealed partial class TextView : ITextView
 	}
 
 	public void DeleteForward() {
+		if (DeleteSelectedMatches()) return;
+
 		if (HasSelection) {
 			DeleteSelection();
 			return;
@@ -1386,7 +1391,53 @@ public sealed partial class TextView : ITextView
 
 	public string GetSelectedText() => HasSelection ? Buffer.GetText(Selection) : string.Empty;
 
+	public ReadOnlySpan<FindMatch> SelectedMatches => _selectedMatches.Length > 0 && _selectedMatchesVersion == Buffer.Version && _selectedMatchesPrimary == Selection ? _selectedMatches : [];
+
+	public void SelectMatches(ReadOnlySpan<FindMatch> matches) {
+		if (matches.IsEmpty) return;
+
+		TextSpan selection = Selection;
+		int primary = Math.Max(0, matches.IndexOf(new FindMatch(selection.Start, selection.Length)));
+		MoveTo(matches[primary].Start, extend: false);
+		MoveTo(matches[primary].Start + matches[primary].Length, extend: true);
+		_selectedMatches = matches.ToArray();
+		_selectedMatchesVersion = Buffer.Version;
+		_selectedMatchesPrimary = Selection;
+	}
+
+	private bool DeleteSelectedMatches() {
+		ReadOnlySpan<FindMatch> matches = SelectedMatches;
+
+		if (matches.Length < 2) return false;
+
+		int at = matches[0].Start;
+		PushUndoStop();
+		Buffer.BeginEdit();
+
+		for (int i = matches.Length - 1; i >= 0; i--) Buffer.Delete(matches[i].Start, matches[i].Length);
+
+		Buffer.EndEdit();
+		_selectedMatches = [];
+		ExternalEdit(at);
+		PushUndoStop();
+		return true;
+	}
+
+	private string CopySelectedMatches(ReadOnlySpan<FindMatch> matches) {
+		StringBuilder text = new();
+
+		foreach (FindMatch match in matches) {
+			if (text.Length > 0) text.Append(Buffer.LineEnding.ToSpan());
+
+			text.Append(Buffer.GetText(match.Start, match.Length));
+		}
+
+		return text.ToString();
+	}
+
 	public string CopyText() {
+		if (SelectedMatches is { Length: > 1 } matches) return CopySelectedMatches(matches);
+
 		if (HasSelection) return Buffer.GetText(Selection);
 
 		TextSpan span = Snapshot.GetLineSpan(CaretLine);
@@ -1394,6 +1445,8 @@ public sealed partial class TextView : ITextView
 	}
 
 	public void Cut() {
+		if (DeleteSelectedMatches()) return;
+
 		if (HasSelection) {
 			DeleteSelection();
 			return;
@@ -1627,7 +1680,7 @@ public sealed partial class TextView : ITextView
 
 		Occurrences.Update(Snapshot, Selection, FindSettings, RevealedQuery);
 
-		if (!_rendered || _renderedOccurrences != Occurrences.Generation || _renderedFolds != FoldGeneration ||
+		if (!_rendered || _renderedOccurrences != Occurrences.Generation || _renderedSelectedMatches != SelectedMatches.Length || _renderedFolds != FoldGeneration ||
 			_renderedX != viewportX || _renderedY != viewportY ||
 			_renderedWidth != viewportWidth || _renderedHeight != viewportHeight ||
 			_renderedScrollX != ScrollX || _renderedScrollY != ScrollY) return viewport;
@@ -1668,6 +1721,7 @@ public sealed partial class TextView : ITextView
 
 		_rendered = true;
 		_renderedOccurrences = Occurrences.Generation;
+		_renderedSelectedMatches = SelectedMatches.Length;
 		_renderedFolds = FoldGeneration;
 		_renderedX = x;
 		_renderedY = y;
@@ -1809,6 +1863,8 @@ public sealed partial class TextView : ITextView
 			if (FindMatches is { Count: > 0 } || FindScope is not null) DrawFindMatches(painter, line, textLeft, lineTop, lineHeight);
 
 			if (Occurrences.IsActive) DrawOccurrences(painter, line, selection, textLeft, lineTop, lineHeight);
+
+			if (SelectedMatches is { Length: > 1 } selected) DrawSelectedMatches(painter, line, selected, textLeft, lineTop, lineHeight);
 
 			if (HasSelection) DrawSelection(painter, line, selection, textLeft, lineTop, lineHeight);
 
@@ -2362,6 +2418,19 @@ public sealed partial class TextView : ITextView
 	public SelectionHighlight Occurrences { get; } = new();
 
 	private int _renderedOccurrences;
+	private int _renderedSelectedMatches;
+	private FindMatch[] _selectedMatches = [];
+	private int _selectedMatchesVersion;
+	private TextSpan _selectedMatchesPrimary;
+
+	private void DrawSelectedMatches(IPainter painter, int line, ReadOnlySpan<FindMatch> matches, float textLeft, float lineTop, float lineHeight) {
+		TextSpan span = Snapshot.GetLineSpanWithTerminator(line);
+		TextSpan selection = Selection;
+
+		for (int i = FirstMatch(_selectedMatches, span.Start); i < matches.Length && matches[i].Start < span.End; i++) {
+			if (matches[i].Start != selection.Start) FillColumns(painter, line, matches[i].Start, matches[i].Start + matches[i].Length, textLeft, lineTop, lineHeight, Theme.SelectionBackground);
+		}
+	}
 
 	private void DrawOccurrences(IPainter painter, int line, TextSpan selection, float textLeft, float lineTop, float lineHeight) {
 		TextSpan span = Snapshot.GetLineSpanWithTerminator(line);

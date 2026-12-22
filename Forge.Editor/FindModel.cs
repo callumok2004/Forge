@@ -22,6 +22,8 @@ public sealed class FindModel
 	private (int Start, int End)? _scope;
 	private Regex? _regex;
 
+	public int Limit { get; init; } = MatchesLimit;
+
 	public IReadOnlyList<FindMatch> Matches => _matches;
 
 	public bool InvalidPattern { get; private set; }
@@ -55,7 +57,7 @@ public sealed class FindModel
 			try {
 				Match match = _regex.Match(text, from, to - from);
 
-				while (match.Success && _matches.Count < MatchesLimit) {
+				while (match.Success && _matches.Count < Limit) {
 					if (match.Length > 0 && (!options.WholeWord || IsWholeWord(text, match.Index, match.Length))) _matches.Add(new FindMatch(match.Index, match.Length));
 
 					match = match.NextMatch();
@@ -71,7 +73,7 @@ public sealed class FindModel
 		ReadOnlySpan<char> span = text.AsSpan(0, to);
 		int at = from;
 
-		while (at <= to - query.Length && _matches.Count < MatchesLimit) {
+		while (at <= to - query.Length && _matches.Count < Limit) {
 			int found = span[at..].IndexOf(query, comparison);
 
 			if (found < 0) break;
