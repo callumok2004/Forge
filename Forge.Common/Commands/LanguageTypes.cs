@@ -40,6 +40,16 @@ public readonly record struct EvaluatableExpression(int StartColumn, int EndColu
 
 public readonly record struct InlineValueLookup(int Line, int StartColumn, int EndColumn, string Name);
 
+public enum ConditionKind
+{
+	Leaf,
+	And,
+	Or,
+	Not,
+}
+
+public sealed record ConditionNode(ConditionKind Kind, IReadOnlyList<ConditionNode> Parts, string Text, int Line, int StartColumn, int EndColumn, string? Evaluate, IReadOnlyList<string> Values, string? Expected = null, bool Negated = false);
+
 public readonly record struct CodeLensEntry(int Index, int Line, int Column, string? Title);
 
 public readonly record struct CodeLensTitle(string Text, bool IsCommand);

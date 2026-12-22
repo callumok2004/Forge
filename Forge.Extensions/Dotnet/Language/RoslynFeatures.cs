@@ -142,6 +142,8 @@ public sealed class RoslynFeatures(RoslynLanguageClient server, DotnetSettings s
 
 	public void InlineValues(string path, int firstLine, int lastLine, Func<int, string> lineText, List<InlineValueLookup> into) => Debugger.DebugExpressions.InlineValues(firstLine, lastLine, lineText, into);
 
+	public Task<ConditionNode?> ConditionAsync(string path, int line, int column) => server.Conditions.RequestAsync(path, line, column);
+
 	public int CodeLensVersion => server.CodeLenses.Version;
 
 	public async Task<IReadOnlyList<CodeLensEntry>> CodeLensesAsync(string path) {

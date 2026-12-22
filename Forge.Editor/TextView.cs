@@ -1934,6 +1934,12 @@ public sealed partial class TextView : ITextView
 	public HoverRange? NullHighlight { get; set; }
 
 	private void DrawHoverHighlight(IPainter painter, int line, float textLeft, float lineTop, float lineHeight) {
+		if (Conditions is not null && Conditions.TryGetValue(line, out IReadOnlyList<ConditionPart>? parts)) {
+			foreach (ConditionPart part in parts) {
+				if (part.Outcome is { } outcome && part.EndColumn > part.StartColumn) DrawRangeHighlight(painter, new HoverRange(line, part.StartColumn, part.EndColumn), (outcome ? Theme.GitAddedForeground : Theme.ErrorForeground).WithAlpha(ConditionAlpha), line, textLeft, lineTop, lineHeight);
+			}
+		}
+
 		DrawRangeHighlight(painter, NullHighlight, Theme.EditorNullHighlightBackground, line, textLeft, lineTop, lineHeight);
 		DrawRangeHighlight(painter, HoverHighlight, Theme.EditorHoverHighlightBackground, line, textLeft, lineTop, lineHeight);
 	}
@@ -1949,7 +1955,47 @@ public sealed partial class TextView : ITextView
 		painter.FillRectangle(textLeft + (start * cellWidth), lineTop, (end - start) * cellWidth, lineHeight, color);
 	}
 
+	public readonly record struct ConditionPart(int StartColumn, int EndColumn, string Text, bool? Outcome, string Values);
+
+	public IReadOnlyDictionary<int, IReadOnlyList<ConditionPart>>? Conditions { get; set; }
+
+	private float DrawConditions(IPainter painter, IReadOnlyList<ConditionPart> parts, int line, float textLeft, float lineTop, float lineHeight) {
+		ITextFont font = painter.GetCode();
+		float cellWidth = font.GetCellWidth();
+		float baseline = lineTop + font.GetBaseline();
+		float iconSize = MathF.Round(lineHeight * 0.7f);
+		float x = textLeft + ((VisualColumnAt(line, Snapshot.GetLineSpan(line).End) + ConditionMarginCells) * cellWidth);
+
+		for (int i = 0; i < parts.Count; i++) {
+			ConditionPart part = parts[i];
+
+			if (i > 0) x += ConditionGapCells * cellWidth;
+
+			if (part.Outcome is { } outcome) {
+				painter.DrawIcon(outcome ? Codicon.Check : Codicon.Close, x + (iconSize / 2f), lineTop + (lineHeight / 2f), iconSize, outcome ? Theme.GitAddedForeground : Theme.ErrorForeground);
+				x += iconSize + (cellWidth / 2f);
+			}
+
+			painter.DrawText(font, part.Text, x, baseline, part.Outcome == false ? Theme.ErrorForeground : Theme.EditorInlineValuesForeground);
+			x += font.Measure(part.Text);
+
+			if (part.Values.Length == 0) continue;
+
+			x += cellWidth;
+			painter.DrawText(font, part.Values, x, baseline, Theme.EditorInlineValuesForeground);
+			x += font.Measure(part.Values);
+		}
+
+		return x;
+	}
+
+	private const float ConditionAlpha = 0.28f;
+	private const float ConditionMarginCells = 2f;
+	private const float ConditionGapCells = 2f;
+
 	private float DrawInlineValue(IPainter painter, int line, float textLeft, float lineTop, float lineHeight) {
+		if (Conditions is not null && Conditions.TryGetValue(line, out IReadOnlyList<ConditionPart>? parts)) return DrawConditions(painter, parts, line, textLeft, lineTop, lineHeight);
+
 		if (InlineValues is null || !InlineValues.TryGetValue(line, out string? text)) return -1f;
 
 		ITextFont font = painter.GetCode();

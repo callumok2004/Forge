@@ -52,6 +52,8 @@ public interface ILanguageFeatures
 
 	void InlineValues(string path, int firstLine, int lastLine, Func<int, string> lineText, List<InlineValueLookup> into) { }
 
+	Task<ConditionNode?> ConditionAsync(string path, int line, int column) => Task.FromResult<ConditionNode?>(null);
+
 	int CodeLensVersion => 0;
 
 	Task<IReadOnlyList<CodeLensEntry>> CodeLensesAsync(string path) => Task.FromResult<IReadOnlyList<CodeLensEntry>>([]);

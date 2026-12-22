@@ -21,6 +21,8 @@ public sealed class DebugValuesController(IEditorHost host, UiQueue ui)
 	private int _cachedFrame = -1;
 	private (int Frame, string Path, int Version, int First, int Last) _inlineKey = (-1, string.Empty, -1, -1, -1);
 	private long _inlineDue;
+	private (int Frame, string Path, int Version) _conditionKey = (-1, string.Empty, -1);
+	private (string Path, int Version, string Function, Dictionary<int, IReadOnlyList<TextView.ConditionPart>> Lines)? _lastCondition;
 	private int _generation;
 	private TextView? _decorated;
 
@@ -156,6 +158,8 @@ public sealed class DebugValuesController(IEditorHost host, UiQueue ui)
 			return;
 		}
 
+		TickCondition(debug, features, view, path, frame);
+
 		float lineHeight = view.LastLineHeight;
 		float viewport = view.LastViewportHeight;
 		int visibleFirst = view.LineAtY(view.ScrollY, lineHeight);
@@ -226,6 +230,44 @@ public sealed class DebugValuesController(IEditorHost host, UiQueue ui)
 		});
 	}
 
+	private void TickCondition(IDebug debug, ILanguageFeatures features, TextView view, string path, DebugStackFrame frame) {
+		(int Frame, string Path, int Version) key = (frame.Id, path, view.Buffer.Version);
+
+		if (key == _conditionKey) return;
+
+		_conditionKey = key;
+		view.Conditions = null;
+
+		if (debug.GetCallStack() is not [var top, ..] || top.Id != frame.Id) return;
+
+		bool stepped = debug.GetThreads().Any(static thread => thread.Stopped && thread.StopReason == "step");
+		Dictionary<int, IReadOnlyList<TextView.ConditionPart>>? previous = stepped && _lastCondition is { } last && last.Path == path && last.Version == key.Version && last.Function == frame.Name ? last.Lines : null;
+		_lastCondition = null;
+
+		_ = Task.Run(async () => {
+			Dictionary<int, IReadOnlyList<TextView.ConditionPart>> lines = [];
+
+			if (await features.ConditionAsync(path, frame.Line, frame.Column).ConfigureAwait(false) is { } condition) {
+				IReadOnlyList<ConditionOutcome> outcomes = await ConditionExplainer.ExplainAsync(condition, expression => EvaluateValueAsync(debug, expression)).ConfigureAwait(false);
+
+				foreach (IGrouping<int, ConditionOutcome> line in outcomes.GroupBy(static outcome => outcome.Line)) lines[line.Key] = [.. line.Select(static outcome => new TextView.ConditionPart(outcome.StartColumn, outcome.EndColumn, outcome.Text, outcome.Outcome, outcome.Values))];
+			}
+
+			ui.Post(() => {
+				if (_conditionKey != key) return;
+
+				if (lines.Count > 0) _lastCondition = (path, key.Version, frame.Name, lines);
+
+				Dictionary<int, IReadOnlyList<TextView.ConditionPart>> shown = previous is null ? [] : new(previous);
+
+				foreach ((int line, IReadOnlyList<TextView.ConditionPart> parts) in lines) shown[line] = parts;
+
+				view.Conditions = shown;
+				_decorated = view;
+			});
+		});
+	}
+
 	private async Task<string?> FindVariableAsync(IDebug debug, int frame, string name) {
 		Dictionary<string, string> values = _scopeValues ??= await ScopeValuesAsync(debug, frame).ConfigureAwait(false);
 
@@ -261,10 +303,12 @@ public sealed class DebugValuesController(IEditorHost host, UiQueue ui)
 	private void Clear() {
 		_inlineKey = (-1, string.Empty, -1, -1, -1);
 		_inlineDue = 0;
+		_conditionKey = (-1, string.Empty, -1);
 
 		if (_decorated is null) return;
 
 		_decorated.InlineValues = null;
+		_decorated.Conditions = null;
 		_decorated = null;
 	}
 }
