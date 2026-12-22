@@ -1171,7 +1171,7 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 		spans.Sort(static (a, b) => b.Offset.CompareTo(a.Offset));
 		buffer.PushStackElement();
 
-		foreach ((int offset, int length, string text) in spans) buffer.Replace(offset, length, text);
+		foreach ((int offset, int length, string text) in spans) buffer.Replace(offset, length, buffer.LineEnding.Normalize(text));
 
 		buffer.PushStackElement();
 	}
@@ -1209,7 +1209,7 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 
 		string current = document.Buffer.GetText(0, document.Buffer.Length);
 
-		if (transform(current) is not { } replacement || replacement == current) return false;
+		if (transform(current) is not { } transformed || document.Buffer.LineEnding.Normalize(transformed) is not { } replacement || replacement == current) return false;
 
 		document.Buffer.ReplaceChanged(current, replacement);
 

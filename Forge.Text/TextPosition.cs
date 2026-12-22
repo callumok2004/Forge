@@ -45,5 +45,7 @@ public static class LineEndingExtensions
 	public static ReadOnlySpan<char> ToSpan(this LineEnding ending) =>
 		ending == LineEnding.Lf ? "\n" : "\r\n";
 
+	public static string Normalize(this LineEnding ending, string text) => text.AsSpan().ContainsAny('\r', '\n') ? text.ReplaceLineEndings(ending == LineEnding.Lf ? "\n" : "\r\n") : text;
+
 	public static int Length(this LineEnding ending) => ending == LineEnding.Lf ? 1 : 2;
 }

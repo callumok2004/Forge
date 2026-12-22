@@ -311,7 +311,7 @@ public sealed class FindWidget : Panel
 
 		FindMatch match = _model.Matches[_current];
 		string text = view.Snapshot.GetText();
-		string replacement = _model.ReplacementFor(text, match, _replace.GetString(), _preserveCase.Checked);
+		string replacement = view.Buffer.LineEnding.Normalize(_model.ReplacementFor(text, match, _replace.GetString(), _preserveCase.Checked));
 
 		view.PushUndoStop();
 		view.Buffer.Replace(match.Start, match.Length, replacement);
@@ -346,7 +346,7 @@ public sealed class FindWidget : Panel
 
 		for (int i = matches.Length - 1; i >= 0; i--) {
 			FindMatch match = matches[i];
-			string value = _model.ReplacementFor(text, match, replacement, _preserveCase.Checked);
+			string value = view.Buffer.LineEnding.Normalize(_model.ReplacementFor(text, match, replacement, _preserveCase.Checked));
 			view.Buffer.Replace(match.Start, match.Length, value);
 			delta += value.Length - match.Length;
 		}

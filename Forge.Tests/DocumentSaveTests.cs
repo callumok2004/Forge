@@ -23,6 +23,16 @@ public class DocumentSaveTests
 		}
 	}
 
+	[Theory]
+	[InlineData("a\r\nb\nc\r\n", "a\r\nb\r\nc\r\n")]
+	[InlineData("a\nb\r\nc\n", "a\nb\nc\n")]
+	public void MixedLineEndingsFollowTheMajority(string text, string expected) => WithFile(text, (path, document) => {
+		Assert.Equal(expected, document.Buffer.GetText());
+		Assert.False(document.IsDirty());
+		Assert.True(document.Save());
+		Assert.Equal(expected, File.ReadAllText(path));
+	});
+
 	private static void WithFile(string text, Action<string, Document> test) {
 		string path = Path.Combine(Path.GetTempPath(), $"forge-save-{Guid.NewGuid():N}.txt");
 

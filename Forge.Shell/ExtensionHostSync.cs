@@ -610,7 +610,7 @@ public sealed class ExtensionHostSync
 			foreach (JsonNode? edit in edits) {
 				int start = OffsetOf(snapshot, edit?["range"]?["start"]);
 				int end = OffsetOf(snapshot, edit?["range"]?["end"]);
-				changes.Add((start, Math.Max(start, end), edit?["newText"]?.GetValue<string>() ?? string.Empty));
+				changes.Add((start, Math.Max(start, end), document.Buffer.LineEnding.Normalize(edit?["newText"]?.GetValue<string>() ?? string.Empty)));
 			}
 
 			changes.Sort(static (left, right) => right.Start.CompareTo(left.Start));

@@ -36,7 +36,7 @@ public static class DocumentEdits
 			int endLineEnd = validEnd ? endLineStart + buffer.GetLineLength(edit.EndLine - 1) : lineEnd;
 			int start = Math.Clamp(lineStart + edit.StartColumn - 1, lineStart, lineEnd);
 			int end = Math.Clamp(endLineStart + edit.EndColumn - 1, start, endLineEnd);
-			string text = edit.NewText;
+			string text = buffer.LineEnding.Normalize(edit.NewText);
 			int length = end - start;
 
 			if (!minimal || length > DiffLimit || text.Length > DiffLimit) {

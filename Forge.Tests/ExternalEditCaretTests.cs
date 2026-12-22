@@ -219,6 +219,7 @@ public class ExternalEditCaretTests
 			int target = random.Next(words.Length);
 			int caret = (target * (2 + separator.Length)) + 1;
 			(TextBuffer buffer, TextView view) = Open(before, caret);
+			buffer.LineEnding = LineEnding.Lf;
 			int lines = before.Count(static c => c == '\n');
 			int lastLength = before.Length - (before.LastIndexOf('\n') + 1);
 

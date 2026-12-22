@@ -87,7 +87,7 @@ public static class TextLoader
 			chunks.Add(chars);
 			lengths.Add(charCount);
 
-			LineEnding lineEnding = DetectLineEnding(chunks[0].AsSpan(0, lengths[0]));
+			LineEnding lineEnding = UnifyLineEndings(chunks, lengths);
 			return new TextBuffer([.. chunks], [.. lengths], lineEnding) { Encoding = encoding };
 		}
 		finally {
@@ -135,10 +135,61 @@ public static class TextLoader
 		return new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 	}
 
-	private static LineEnding DetectLineEnding(ReadOnlySpan<char> text) {
-		int lineFeed = text.IndexOf('\n');
-		if (lineFeed < 0) return LineEnding.CrLf;
+	private static LineEnding UnifyLineEndings(List<char[]> chunks, List<int> lengths) {
+		long lineFeeds = 0;
+		long returns = 0;
 
-		return lineFeed > 0 && text[lineFeed - 1] == '\r' ? LineEnding.CrLf : LineEnding.Lf;
+		for (int i = 0; i < chunks.Count; i++) {
+			ReadOnlySpan<char> text = chunks[i].AsSpan(0, lengths[i]);
+			lineFeeds += text.Count('\n');
+			returns += text.Count('\r');
+		}
+
+		if (lineFeeds == 0) return LineEnding.CrLf;
+
+		if (returns == 0) return LineEnding.Lf;
+
+		if (returns == lineFeeds) return LineEnding.CrLf;
+
+		long pairs = 0;
+		char previous = '\0';
+
+		for (int i = 0; i < chunks.Count; i++) {
+			foreach (char character in chunks[i].AsSpan(0, lengths[i])) {
+				if (character == '\n' && previous == '\r') pairs++;
+
+				previous = character;
+			}
+		}
+
+		LineEnding ending = pairs > lineFeeds / 2 ? LineEnding.CrLf : LineEnding.Lf;
+
+		if (pairs != (ending == LineEnding.CrLf ? lineFeeds : 0)) Unify(chunks, lengths, ending);
+
+		return ending;
+	}
+
+	private static void Unify(List<char[]> chunks, List<int> lengths, LineEnding ending) {
+		char previous = '\0';
+
+		for (int i = 0; i < chunks.Count; i++) {
+			ReadOnlySpan<char> text = chunks[i].AsSpan(0, lengths[i]);
+			char[] unified = new char[text.Length + (ending == LineEnding.CrLf ? text.Count('\n') : 0)];
+			int length = 0;
+
+			for (int at = 0; at < text.Length; at++) {
+				char character = text[at];
+				char next = at + 1 < text.Length ? text[at + 1] : i + 1 < chunks.Count && lengths[i + 1] > 0 ? chunks[i + 1][0] : '\0';
+
+				if (ending == LineEnding.CrLf && character == '\n' && previous != '\r') unified[length++] = '\r';
+
+				if (ending == LineEnding.CrLf || character != '\r' || next != '\n') unified[length++] = character;
+
+				previous = character;
+			}
+
+			chunks[i] = unified;
+			lengths[i] = length;
+		}
 	}
 }

@@ -806,7 +806,7 @@ public sealed class DiffEditor
 		(int start, int end, string replacement) = Splice(Modified.Snapshot, hunk.ModifiedStart, hunk.ModifiedCount, Original.Snapshot, hunk.OriginalStart, hunk.OriginalCount);
 
 		Modified.Buffer.PushStackElement();
-		Modified.Buffer.Replace(start, end - start, replacement);
+		Modified.Buffer.Replace(start, end - start, Modified.Buffer.LineEnding.Normalize(replacement));
 		Modified.Buffer.PushStackElement();
 		_dirty = true;
 	}

@@ -283,7 +283,7 @@ public sealed class IntelliSense(IEditorHost workbench, Action refresh) : IIntel
 
 		if (entry.ReplacesToEnd && end < span.End) end++;
 
-		string insert = entry.InsertText;
+		string insert = document.GetBuffer().LineEnding.Normalize(entry.InsertText);
 		int cursor = insert.IndexOf("$0", StringComparison.Ordinal);
 
 		if (cursor >= 0) insert = insert.Remove(cursor, 2);

@@ -128,4 +128,15 @@ public class DocumentEditsTests
 		Assert.Equal("a\r\n    b\r\nc", buffer.GetText());
 		Assert.Equal(buffer.GetLineStartOffset(2), tracked[0]);
 	}
+
+	[Theory]
+	[InlineData("a {\r\nb\r\n}\r\n", "\n  ", "a {\r\n  b\r\n}\r\n")]
+	[InlineData("a {\nb\n}\n", "\r\n  ", "a {\n  b\n}\n")]
+	public void EditsKeepTheLineEndingsOfTheFile(string text, string inserted, string expected) {
+		foreach (bool minimal in (bool[])[false, true]) {
+			TextBuffer buffer = new(text);
+			DocumentEdits.Apply(buffer, [new HostTextEdit(1, 4, 2, 1, inserted)], [], minimal, out _, out _);
+			Assert.Equal(expected, buffer.GetText());
+		}
+	}
 }

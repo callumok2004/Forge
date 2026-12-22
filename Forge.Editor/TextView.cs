@@ -858,7 +858,7 @@ public sealed partial class TextView : ITextView
 
 	#region Editing
 
-	public void InsertText(ReadOnlySpan<char> text) => InsertText(text, text.Length == 1 && !HasSelection ? Buffer.TypingKindFor(text[0]) : TextBuffer.EditKind.Other);
+	public void InsertText(ReadOnlySpan<char> text) => InsertText(text.Length > 1 && text.ContainsAny('\r', '\n') ? Buffer.LineEnding.Normalize(text.ToString()) : text, text.Length == 1 && !HasSelection ? Buffer.TypingKindFor(text[0]) : TextBuffer.EditKind.Other);
 
 	private void InsertText(ReadOnlySpan<char> text, TextBuffer.EditKind kind) {
 		if (text.IsEmpty) return;
