@@ -16,6 +16,11 @@ public sealed class JitAsmPane : EditorPane
 	private const float OffsetColumn = 52f;
 	private const float NameColumn = 84f;
 	private const float Gap = 8f;
+	private const float AsmShare = 0.6f;
+	private const float AsmMinimum = 340f;
+	private const float AsmMaximum = 520f;
+	private const int ExplainedTab = 0;
+	private const int LoweredTab = 2;
 
 	private static readonly Color MnemonicColor = Grammars.ColorFor(["variable.parameter"]);
 	private static readonly Color JumpColor = Grammars.ColorFor(["keyword.control"]);
@@ -45,7 +50,7 @@ public sealed class JitAsmPane : EditorPane
 		_closed = closed;
 		Name = "JitAsm";
 		_header = new Header(this) { Name = "JitAsmHeader", Dock = DockType.Top };
-		_tabs = new TabBar(["Assembly", "Lowered C#"]) { Dock = DockType.Left, Changed = index => select(index == 1) };
+		_tabs = new TabBar(["Explained", "Assembly", "Lowered C#"]) { Dock = DockType.Left, Changed = index => SelectTab(index, select) };
 		_copy = new ActionButton { Name = "Copy", Icon = Codicon.Copy, Dock = DockType.Right, Action = Copy };
 		_refresh = new ActionButton { Name = "Refresh", Icon = Codicon.Refresh, Dock = DockType.Right, Action = refresh };
 		_header.AddChild(_tabs);
@@ -59,8 +64,22 @@ public sealed class JitAsmPane : EditorPane
 	public override string Title => "Compiled Output";
 
 	public bool ShowLowered {
-		get => _tabs.Selected == 1;
-		set => _tabs.Selected = value ? 1 : 0;
+		get => _tabs.Selected == LoweredTab;
+		set {
+			if (value != ShowLowered) _tabs.Selected = value ? LoweredTab : ExplainedTab;
+		}
+	}
+
+	private void SelectTab(int index, Action<bool> select) {
+		bool lowered = index == LoweredTab;
+
+		if (lowered || _methods.Count == 0) {
+			select(lowered);
+			return;
+		}
+
+		Rebuild();
+		_list.ClearSelection();
 	}
 
 	public override Codicon Icon => Codicon.FileBinary;
@@ -95,7 +114,10 @@ public sealed class JitAsmPane : EditorPane
 
 		foreach (string line in _lowered ?? []) _rows.Add(new AsmRow(AsmRowKind.Code, line.Replace("\t", "    ")));
 
-		foreach (AsmMethod method in _methods) _rows.AddRange(AsmListing.Build(method, _source, _inlining));
+		foreach (AsmMethod method in _methods) {
+			List<AsmRow> rows = AsmListing.Build(method, _source, _inlining);
+			_rows.AddRange(_tabs.Selected == ExplainedTab ? AsmExplainer.Simplify(rows) : rows);
+		}
 
 		_list.SetCount(_rows.Count);
 	}
@@ -118,7 +140,7 @@ public sealed class JitAsmPane : EditorPane
 		AsmRowKind.Method => $"; {row.Text}  {row.Detail}",
 		AsmRowKind.Source => $"; {row.Line}: {row.Text}",
 		AsmRowKind.Label => row.Text + ":",
-		AsmRowKind.Instruction => $"    {row.Text,-10} {row.Detail}".TrimEnd(),
+		AsmRowKind.Instruction => row.Hint.Length > 0 ? $"    {row.Text,-10} {row.Detail,-40} ; {row.Hint}" : $"    {row.Text,-10} {row.Detail}".TrimEnd(),
 		_ => $"; {row.Text} {row.Detail}".TrimEnd(),
 	})));
 
@@ -130,6 +152,14 @@ public sealed class JitAsmPane : EditorPane
 		if (row.Kind == AsmRowKind.Inlining) {
 			_inlining = !_inlining;
 			Rebuild();
+			return;
+		}
+
+		if (row.Kind == AsmRowKind.Verdict) {
+			int found = row.Good ? -1 : _rows.FindIndex(index, candidate => candidate.Kind == AsmRowKind.Instruction && candidate.Cost == row.Cost && candidate.Loop == row.Loop);
+
+			if (found >= 0) _list.Select(found);
+
 			return;
 		}
 
@@ -168,6 +198,14 @@ public sealed class JitAsmPane : EditorPane
 				painter.DrawText(ui, row.Detail, x + strong.Measure(row.Text) + (Inset * scale), uiBaseline, Theme.DescriptionForeground);
 				break;
 
+			case AsmRowKind.Verdict:
+				Color tone = ToneOf(row);
+				painter.DrawIcon(row.Good ? Codicon.Check : Codicon.Warning, x + (iconSize / 2f), centreY, iconSize, tone);
+				x += iconSize + (Gap * scale);
+				painter.DrawText(ui, row.Text, x, uiBaseline, row.Good ? Theme.Foreground : tone);
+				painter.DrawText(ui, row.Detail, x + ui.Measure(row.Text) + (Gap * scale), uiBaseline, Theme.DescriptionForeground);
+				break;
+
 			case AsmRowKind.Inlining:
 				painter.DrawIcon(row.Good ? Codicon.ChevronDown : Codicon.ChevronRight, x + (iconSize / 2f), centreY, iconSize, Theme.DescriptionForeground);
 				painter.DrawText(ui, row.Text, x + iconSize + (Gap * scale), uiBaseline, Theme.DescriptionForeground);
@@ -202,6 +240,11 @@ public sealed class JitAsmPane : EditorPane
 				break;
 
 			case AsmRowKind.Instruction:
+				if (_tabs.Selected == ExplainedTab) {
+					PaintExplained(painter, ui, code, row, left, top, width, height, uiBaseline, baseline);
+					break;
+				}
+
 				DrawOffset(painter, code, row.Offset, x, baseline);
 				x += (OffsetColumn + Inset) * scale;
 				bool call = row.Text == "call" || row.Detail.Contains(':');
@@ -211,6 +254,24 @@ public sealed class JitAsmPane : EditorPane
 				break;
 		}
 	}
+
+	private void PaintExplained(IPainter painter, ITextFont ui, ITextFont code, in AsmRow row, float left, float top, float width, float height, float uiBaseline, float baseline) {
+		float scale = Scale;
+		float start = left + ((Inset + OffsetColumn) * scale);
+		float split = left + Math.Clamp(width * AsmShare, AsmMinimum * scale, AsmMaximum * scale);
+		float hint = start + ui.Measure(row.Hint);
+
+		if (row.Cost != AsmCost.None) painter.DrawIcon(Codicon.Warning, start - (Inset * scale), top + (height / 2f), 14f * scale, ToneOf(row));
+
+		painter.DrawText(ui, row.Hint, start, uiBaseline, row.Cost == AsmCost.None ? Theme.EditorForeground : ToneOf(row));
+
+		float x = row.Hint.Length == 0 ? start : Math.Max(split, hint + (Inset * scale));
+		Color faint = Theme.DescriptionForeground.WithAlpha(0.6f);
+		painter.DrawText(code, row.Text, x, baseline, faint);
+		painter.DrawText(code, row.Detail, x + code.Measure(row.Text) + (Gap * scale), baseline, faint);
+	}
+
+	private static Color ToneOf(in AsmRow row) => row.Good ? Theme.GitAddedForeground : row.Loop || row.Cost is AsmCost.Allocation or AsmCost.String or AsmCost.Linq ? Theme.ProblemsWarningIcon : Theme.ProblemsInfoIcon;
 
 	private void DrawNumber(IPainter painter, ITextFont font, int number, float x, float baseline) {
 		Span<char> digits = stackalloc char[11];

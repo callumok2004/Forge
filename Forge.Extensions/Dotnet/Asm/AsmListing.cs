@@ -6,6 +6,7 @@ namespace Forge.Extensions.Dotnet.Asm;
 public enum AsmRowKind
 {
 	Method,
+	Verdict,
 	Inlining,
 	Inline,
 	Source,
@@ -15,7 +16,7 @@ public enum AsmRowKind
 	Code,
 }
 
-public readonly record struct AsmRow(AsmRowKind Kind, string Text, string Detail = "", int Offset = -1, int Line = 0, bool Good = false);
+public readonly record struct AsmRow(AsmRowKind Kind, string Text, string Detail = "", int Offset = -1, int Line = 0, bool Good = false, string Hint = "", AsmCost Cost = AsmCost.None, bool Loop = false);
 
 public readonly record struct AsmInline(string Name, string? Reason);
 
@@ -102,6 +103,7 @@ public static partial class AsmListing
 		List<AsmRow> rows = [new(AsmRowKind.Method, method.DisplayName, summary)];
 
 		if (method.Listing is null) rows.Add(new AsmRow(AsmRowKind.Note, method.Error.Length > 0 ? method.Error : "The JIT produced no code for this method."));
+		else rows.AddRange(AsmExplainer.Annotate(body));
 
 		if (method.Inlines.Count > 0) {
 			int inlined = method.Inlines.Count(static inline => inline.Reason is null);
