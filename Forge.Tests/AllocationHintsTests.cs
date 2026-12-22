@@ -22,4 +22,12 @@ public class AllocationHintsTests
 		Assert.Equal("allocates 56 B: a box for int, decimal", hints[1].Text);
 		Assert.Equal("allocates ~80+ B: a closure over a, in LINQ OrderBy (Ctrl+. to fix)", hints[2].Text);
 	}
+
+	[Fact]
+	public void KeepsCopiesApartFromAllocations() {
+		Dictionary<int, LineHint> hints = AllocationHints.Build([new(1, "copy", "Sum() isn't readonly", true, 56, true), new(2, "boxing", "int", false, 24), new(2, "copy", "b is passed by value", false, 1024)]);
+
+		Assert.Equal("copies 56 B: Sum() isn't readonly, every loop (Ctrl+. to fix)", hints[1].Text);
+		Assert.Equal("allocates 24 B: a box for int, copies 1,024 B: b is passed by value", hints[2].Text);
+	}
 }

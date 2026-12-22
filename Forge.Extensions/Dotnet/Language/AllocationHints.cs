@@ -11,6 +11,7 @@ public sealed class AllocationHints(AllocationRequests requests, DotnetSettings 
 {
 	private const int EditDelayMilliseconds = 400;
 	private const float LoopAlpha = 0.65f;
+	private const string Copy = "copy";
 
 	private readonly Lock _gate = new();
 
@@ -78,26 +79,16 @@ public sealed class AllocationHints(AllocationRequests requests, DotnetSettings 
 		Dictionary<int, LineHint> hints = [];
 
 		foreach (IGrouping<int, HiddenAllocation> line in found.GroupBy(static allocation => allocation.Line)) {
-			StringBuilder text = new("allocates ");
-			int bytes = line.Sum(static allocation => allocation.Bytes ?? 0);
+			StringBuilder text = new();
+			HiddenAllocation[] allocations = [.. line.Where(static allocation => allocation.Kind != Copy)];
+			HiddenAllocation[] copies = [.. line.Where(static allocation => allocation.Kind == Copy)];
 
-			if (bytes > 0) {
-				if (line.Any(static allocation => allocation.Kind == "closure")) text.Append('~');
+			if (allocations.Length > 0) AppendAllocations(text, allocations);
 
-				text.Append(bytes.ToString("N0", CultureInfo.InvariantCulture));
+			if (copies.Length > 0) {
+				if (text.Length > 0) text.Append(", ");
 
-				if (line.Any(static allocation => allocation.Bytes is null)) text.Append('+');
-
-				text.Append(" B: ");
-			}
-
-			int start = text.Length;
-
-			foreach (IGrouping<string, HiddenAllocation> kind in line.GroupBy(static allocation => allocation.Kind)) {
-				if (text.Length > start) text.Append(", ");
-
-				string details = string.Join(", ", kind.Select(static allocation => allocation.Detail).Where(static detail => detail is { Length: > 0 }).Distinct());
-				text.Append(Describe(kind.Key, details));
+				text.Append(CultureInfo.InvariantCulture, $"copies {copies.Sum(static copy => copy.Bytes ?? 0):N0} B: {Details(copies)}");
 			}
 
 			bool loop = line.Any(static allocation => allocation.InLoop);
@@ -110,6 +101,25 @@ public sealed class AllocationHints(AllocationRequests requests, DotnetSettings 
 
 		return hints;
 	}
+
+	private static void AppendAllocations(StringBuilder text, HiddenAllocation[] allocations) {
+		int bytes = allocations.Sum(static allocation => allocation.Bytes ?? 0);
+		text.Append("allocates ");
+
+		if (bytes > 0) {
+			if (allocations.Any(static allocation => allocation.Kind == "closure")) text.Append('~');
+
+			text.Append(bytes.ToString("N0", CultureInfo.InvariantCulture));
+
+			if (allocations.Any(static allocation => allocation.Bytes is null)) text.Append('+');
+
+			text.Append(" B: ");
+		}
+
+		text.AppendJoin(", ", allocations.GroupBy(static allocation => allocation.Kind).Select(static kind => Describe(kind.Key, Details(kind))));
+	}
+
+	private static string Details(IEnumerable<HiddenAllocation> found) => string.Join(", ", found.Select(static allocation => allocation.Detail).Where(static detail => detail is { Length: > 0 }).Distinct());
 
 	private static string Describe(string kind, string details) => kind switch {
 		"boxing" => $"a box for {details}",
