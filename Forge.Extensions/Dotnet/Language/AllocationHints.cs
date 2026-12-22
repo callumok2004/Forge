@@ -117,7 +117,6 @@ public sealed class AllocationHints(AllocationRequests requests, DotnetSettings 
 		"delegate" => "a delegate",
 		"enumerator" => "an enumerator",
 		"params array" => "a params array",
-		"string" => "a string (2 B/char)",
 		"LINQ" => $"in LINQ {details}",
 		_ => kind,
 	};
