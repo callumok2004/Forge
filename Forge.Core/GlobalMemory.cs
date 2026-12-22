@@ -30,6 +30,18 @@ public sealed class GlobalMemory
 
 	public List<string> DisabledExtensions { get; set; } = [];
 
+	public List<SavedSearch> SavedSearches { get; set; } = [];
+
+	[JsonIgnore]
+	private bool _searchesChanged;
+
+	public void SetSavedSearches(IReadOnlyList<SavedSearch> searches) {
+		SavedSearches = [.. searches];
+		_searchesChanged = true;
+		Save();
+		_searchesChanged = false;
+	}
+
 	public static GlobalMemory Load(string path) {
 		try {
 			if (File.Exists(path) && JsonSerializer.Deserialize(File.ReadAllText(path), GlobalMemoryContext.Default.GlobalMemory) is { } loaded) {
@@ -87,6 +99,7 @@ public sealed class GlobalMemory
 		if (_folder is not null) Touch(RecentFolders, _folder, MaxRecentFolders);
 
 		RecentFolders.RemoveAll(static folder => IsInstallDirectory(folder));
+		if (!_searchesChanged) SavedSearches = saved.SavedSearches;
 		if (!_accountChanged) GitHubAccount = saved.GitHubAccount;
 
 		Merge(RecentFiles, saved.RecentFiles, MaxRecentFolders);

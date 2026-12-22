@@ -225,6 +225,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 		WorkspaceMemory memory = WorkspaceMemory.Load(rootPath);
 		GlobalMemory global = GlobalMemory.Load(UserData.GlobalStatePath);
 		global.TouchFolder(rootPath);
+		debugger.RestoreWatchExpressions(memory.WatchExpressions);
 		workbench.Memory = global;
 		workbench.Palette.History = global.RecentCommands;
 		workbench.PeekRatio = global.PeekRatio;
@@ -398,6 +399,10 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 
 		SearchView search = workbench.Sidebar.Search;
 		search.RootPath = rootPath;
+		search.SavedSearches = () => global.SavedSearches;
+		search.SavedSearchesChanged = global.SetSavedSearches;
+		workbench.Find.SavedSearches = () => global.SavedSearches;
+		workbench.Find.SavedSearchesChanged = global.SetSavedSearches;
 		search.OpenEditorPaths = () => [.. workbench.AllDocuments.Select(document => document.Path).OfType<string>()];
 		search.MatchOpened = (path, line, column, length, preserveFocus) => {
 			workbench.OpenMatch(path, line, column, length, preview: true);
@@ -479,7 +484,12 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 		};
 
 		window.Events.AppActivated += active => {
-			if (active || Workbench.AutoSaveMode is not ("onWindowChange" or "onFocusChange")) return;
+			if (active) return;
+
+			CaptureWorkspace(workbench, debugger, memory);
+			memory.Save();
+
+			if (Workbench.AutoSaveMode is not ("onWindowChange" or "onFocusChange")) return;
 
 			workbench.AutoSave();
 			window.Invalidate();
@@ -610,6 +620,8 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 	private static void RestoreWorkspace(Workbench workbench, WorkspaceMemory memory) {
 		workbench.ViewStates = memory.ViewStates;
 		workbench.QuickOpen.History = memory.QuickOpenHistory;
+		workbench.Sidebar.Search.Restore(memory.Search);
+		workbench.Find.Restore(memory.Find);
 		workbench.Sidebar.RestoreExpanded(memory.ExpandedFolders);
 		if (memory.SidebarWidth >= Metrics.SidebarMinWidth) workbench.Sidebar.Width = memory.SidebarWidth;
 
@@ -655,6 +667,9 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 		}
 
 		workbench.CaptureViewStates();
+		workbench.Sidebar.Search.Capture(memory.Search);
+		workbench.Find.Capture(memory.Find);
+		memory.WatchExpressions = [.. debugger.GetWatchExpressions()];
 		workbench.Sidebar.CaptureExpanded(memory.ExpandedFolders);
 		memory.ActiveFile = workbench.ActiveFilePath;
 		memory.ShowSidebar = workbench.ShowSidebar;

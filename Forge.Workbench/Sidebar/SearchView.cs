@@ -3,8 +3,10 @@ using System.Text.RegularExpressions;
 
 using Forge.Common.Render;
 using Forge.Common.UI;
+using Forge.Core;
 using Forge.Core.Native;
 using Forge.Search;
+using Forge.Syntax.TextMate;
 using Forge.Theming;
 using Forge.UI.Controls;
 
@@ -42,6 +44,7 @@ public sealed class SearchView : Panel
 	private const int DebounceMilliseconds = 300;
 	private const int BeforeChars = 26;
 	private const int MaxPreviewChars = 250;
+	private const int MaxColoredLine = 1000;
 
 	private readonly TextEntry _find;
 	private readonly TextEntry _replace;
@@ -135,7 +138,10 @@ public sealed class SearchView : Panel
 		AddChild(_include);
 		AddChild(_exclude);
 
+		_saved = new ActionButton { Name = "SavedSearches", Icon = Codicon.Bookmark, Foreground = Theme.Foreground, Radius = Metrics.RadiusSmall, Action = OpenSaved };
+
 		HeaderActions = [
+			_saved,
 			new ActionButton { Name = "RefreshSearch", Icon = Codicon.Refresh, Foreground = Theme.Foreground, Radius = Metrics.RadiusSmall, Action = SearchNow },
 			new ActionButton { Name = "ClearSearch", Icon = Codicon.ClearAll, Foreground = Theme.Foreground, Radius = Metrics.RadiusSmall, Action = Clear },
 			_viewMode = new ActionButton { Name = "SearchViewMode", Icon = Codicon.ListFlat, Foreground = Theme.Foreground, Radius = Metrics.RadiusSmall, Action = ToggleViewMode },
@@ -144,6 +150,167 @@ public sealed class SearchView : Panel
 	}
 
 	public IReadOnlyList<ActionButton> HeaderActions { get; }
+
+	#region Memory
+
+	private readonly ActionButton _saved;
+	private bool _restored;
+	private float _restoredRows;
+
+	public Func<IReadOnlyList<SavedSearch>>? SavedSearches { get; set; }
+
+	public Action<IReadOnlyList<SavedSearch>>? SavedSearchesChanged { get; set; }
+
+	private void OpenSaved() {
+		SavedSearch current = new(string.Empty, _find.GetString(), _matchCase.Checked, _wholeWord.Checked, _regex.Checked, _include.GetString(), _exclude.GetString());
+		SavedSearchPopup popup = new(SavedSearches?.Invoke() ?? [], current) { Changed = SavedSearchesChanged, Closed = _find.RequestFocus, Chosen = Apply };
+		(float x, float y) = _saved.GetAbsPos();
+		popup.Open(x + _saved.Wide, y + _saved.Tall + (4f * Scale));
+	}
+
+	private void Apply(SavedSearch search) {
+		_matchCase.Checked = search.MatchCase;
+		_wholeWord.Checked = search.WholeWord;
+		_regex.Checked = search.Regex;
+		_find.SetText(search.Pattern);
+		_include.SetText(search.Include);
+		_exclude.SetText(search.Exclude);
+		_find.History?.Add(_find.Text);
+
+		if (search.Include.Length > 0 || search.Exclude.Length > 0) _detailsVisible = true;
+
+		InvalidateLayout();
+		SearchNow();
+		_find.RequestFocus();
+	}
+
+	public void Restore(SearchMemory memory) {
+		_find.History = new InputHistory { Items = memory.QueryHistory };
+		_replace.History = new InputHistory { Items = memory.ReplaceHistory };
+		_include.History = new InputHistory { Items = memory.IncludeHistory };
+		_exclude.History = new InputHistory { Items = memory.ExcludeHistory };
+		_matchCase.Checked = memory.MatchCase;
+		_wholeWord.Checked = memory.WholeWord;
+		_regex.Checked = memory.Regex;
+		_preserveCase.Checked = memory.PreserveCase;
+		_openEditors.Checked = memory.OpenEditors;
+		_useExclude.Checked = memory.UseExclude;
+		_replaceVisible = memory.ReplaceVisible;
+		_detailsVisible = memory.DetailsVisible;
+		_find.SetText(memory.Query);
+		_replace.SetText(memory.Replace);
+		_include.SetText(memory.Include);
+		_exclude.SetText(memory.Exclude);
+		_collapsed.UnionWith(memory.Collapsed);
+
+		if (memory.TreeView != TreeView) ToggleViewMode();
+
+		_pending = false;
+		_restored = memory.Query.Length > 0;
+		_restoredRows = memory.ScrollRows;
+		SetThinking(false);
+		InvalidateLayout();
+	}
+
+	public void Capture(SearchMemory memory) {
+		memory.Query = _find.GetString();
+		memory.Replace = _replace.GetString();
+		memory.Include = _include.GetString();
+		memory.Exclude = _exclude.GetString();
+		memory.MatchCase = _matchCase.Checked;
+		memory.WholeWord = _wholeWord.Checked;
+		memory.Regex = _regex.Checked;
+		memory.PreserveCase = _preserveCase.Checked;
+		memory.OpenEditors = _openEditors.Checked;
+		memory.UseExclude = _useExclude.Checked;
+		memory.ReplaceVisible = _replaceVisible;
+		memory.DetailsVisible = _detailsVisible;
+		memory.TreeView = TreeView;
+		memory.ScrollRows = _restoredRows > 0f ? _restoredRows : _scrollY / (RowHeight * Scale);
+		memory.Collapsed = [.. _collapsed];
+	}
+
+	private void RunRestored() {
+		if (!_restored) return;
+
+		float rows = _restoredRows;
+		SearchNow();
+		_restoredRows = rows;
+	}
+
+	private void RestoreScroll() {
+		if (_restoredRows <= 0f) return;
+
+		EnsureRows();
+		_scrollY = Math.Clamp(_restoredRows * RowHeight * Scale, 0f, MaximumScroll);
+		_restoredRows = 0f;
+	}
+
+	#endregion
+
+	#region Colors
+
+	private readonly ConcurrentDictionary<(string Path, int Line), (int Start, int Length, Color Color)[]> _colors = new();
+	private readonly Dictionary<(string Path, int Line), string> _uncolored = [];
+	private volatile bool _coloring;
+
+	private (int Start, int Length, Color Color)[] ColorsOf(FileSearchResult file, int index) {
+		string line = file.Lines[index];
+
+		if (line.Length > MaxColoredLine) return [];
+
+		(string Path, int Line) key = (file.Path, file.Matches[index].Line);
+
+		if (_colors.TryGetValue(key, out (int Start, int Length, Color Color)[]? colors)) return colors;
+
+		_uncolored[key] = line;
+		return [];
+	}
+
+	private void ColorLines() {
+		if (_uncolored.Count == 0 || _coloring) return;
+
+		KeyValuePair<(string Path, int Line), string>[] lines = [.. _uncolored];
+		_uncolored.Clear();
+		_coloring = true;
+		SetThinking(true);
+
+		Task.Run(() => {
+			try {
+				foreach (((string Path, int Line) key, string text) in lines) _colors[key] = Grammars.ColorLine(key.Path, text);
+			}
+			finally {
+				_coloring = false;
+			}
+		});
+	}
+
+	private static float DrawColored(IPainter painter, ITextFont font, ReadOnlySpan<char> line, int start, int length, float x, float baseline, Color fallback, ReadOnlySpan<(int Start, int Length, Color Color)> colors) {
+		int end = start + length;
+		int at = start;
+
+		foreach ((int tokenStart, int tokenLength, Color color) in colors) {
+			int from = Math.Max(tokenStart, at);
+			int to = Math.Min(tokenStart + tokenLength, end);
+
+			if (from >= end) break;
+			if (to <= from) continue;
+
+			if (from > at) x = Run(line[at..from], x, fallback);
+
+			x = Run(line[from..to], x, color);
+			at = to;
+		}
+
+		return at < end ? Run(line[at..end], x, fallback) : x;
+
+		float Run(ReadOnlySpan<char> text, float left, Color color) {
+			painter.DrawText(font, text, left, baseline, color);
+			return left + font.Measure(text);
+		}
+	}
+
+	#endregion
 
 	public string RootPath { get; set; } = string.Empty;
 
@@ -228,6 +395,10 @@ public sealed class SearchView : Panel
 
 	public void SearchNow() {
 		_pending = false;
+		_restored = false;
+		_restoredRows = 0f;
+		_colors.Clear();
+		_uncolored.Clear();
 		_cancellation?.Cancel();
 		_cancellation = null;
 		_incoming.Clear();
@@ -308,6 +479,10 @@ public sealed class SearchView : Panel
 		}
 
 		if (!_pending && !_searching && _incoming.IsEmpty) {
+			RestoreScroll();
+
+			if (_coloring) return;
+
 			SetThinking(false);
 			Repaint();
 		}
@@ -873,6 +1048,7 @@ public sealed class SearchView : Panel
 			return;
 		}
 
+		_find.History?.Add(_find.Text);
 		MatchOpened?.Invoke(file.Path, match.Line, match.Column, match.Length, preserveFocus);
 	}
 
@@ -929,6 +1105,7 @@ public sealed class SearchView : Panel
 	#region Painting
 
 	public override void Paint(IPainter painter) {
+		RunRestored();
 		EnsureRows();
 
 		float scale = Scale;
@@ -939,6 +1116,7 @@ public sealed class SearchView : Panel
 		PaintMessage(painter, scale);
 		PaintRows(painter, scale);
 		PaintScrollbar(painter, scale);
+		ColorLines();
 
 		painter.PopClip();
 	}
@@ -1082,7 +1260,8 @@ public sealed class SearchView : Panel
 			float content = indent + ((Twistie + TwistiePadding) * scale);
 			float right = showActions ? actionsLeft : ScreenX + Wide - (ActionsPaddingRight * scale);
 			painter.PushClip(content, top, Math.Max(0f, right - content), height);
-			PaintPreview(painter, font, file, row.Match, content, top, height, baseline, foreground, selected && HasFocus ? foreground : null);
+			content += PaintLineNumber(painter, file, row.Match, content, top, height, scale);
+			PaintPreview(painter, font, file, row.Match, content, top, height, baseline, foreground);
 			painter.PopClip();
 		}
 
@@ -1102,7 +1281,18 @@ public sealed class SearchView : Panel
 		}
 	}
 
-	private void PaintPreview(IPainter painter, ITextFont font, FileSearchResult file, int index, float left, float top, float height, float baseline, Color foreground, Color? selectedForeground) {
+	private static float PaintLineNumber(IPainter painter, FileSearchResult file, int match, float left, float top, float height, float scale) {
+		ITextFont font = painter.GetUi(12f);
+		Span<char> digits = stackalloc char[11];
+		(file.Matches[^1].Line + 1).TryFormat(digits, out int widest);
+		float width = widest * font.GetAdvance('0');
+		(file.Matches[match].Line + 1).TryFormat(digits, out int length);
+		ReadOnlySpan<char> number = digits[..length];
+		painter.DrawText(font, number, left + width - font.Measure(number), top + ((height - font.GetLineHeight()) / 2f) + font.GetBaseline(), Theme.DescriptionForeground);
+		return width + (Metrics.Space8 * scale);
+	}
+
+	private void PaintPreview(IPainter painter, ITextFont font, FileSearchResult file, int index, float left, float top, float height, float baseline, Color foreground) {
 		string line = file.Lines[index];
 		TextMatch match = file.Matches[index];
 		int start = Math.Min(match.Column, line.Length);
@@ -1117,15 +1307,14 @@ public sealed class SearchView : Panel
 		after = after[..Math.Min(after.Length, Math.Max(0, remaining))];
 
 		float x = left;
-		Color context = selectedForeground ?? Theme.DescriptionForeground;
+		(int Start, int Length, Color Color)[] colors = ColorsOf(file, index);
 
 		if (cut) {
-			painter.DrawText(font, "…", x, baseline, context);
+			painter.DrawText(font, "…", x, baseline, Theme.DescriptionForeground);
 			x += font.Measure("…");
 		}
 
-		painter.DrawText(font, before, x, baseline, context);
-		x += font.Measure(before);
+		x = DrawColored(painter, font, line, start - before.Length, before.Length, x, baseline, foreground, colors);
 
 		float insideWidth = font.Measure(inside);
 		string replacement = _replaceVisible && _replace.Text.Length > 0 ? ReplacementFor(file, index) : string.Empty;
@@ -1143,11 +1332,10 @@ public sealed class SearchView : Panel
 		}
 		else {
 			painter.FillRectangle(x, top + (2f * Scale), insideWidth, height - (4f * Scale), Theme.FindMatchHighlightBackground);
-			painter.DrawText(font, inside, x, baseline, foreground);
-			x += insideWidth;
+			x = DrawColored(painter, font, line, start, inside.Length, x, baseline, foreground, colors);
 		}
 
-		painter.DrawText(font, after, x, baseline, context);
+		DrawColored(painter, font, line, end, after.Length, x, baseline, foreground, colors);
 	}
 
 	public static ReadOnlySpan<char> Cut(ReadOnlySpan<char> text, out bool cut) {

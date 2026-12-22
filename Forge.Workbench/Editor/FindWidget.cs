@@ -1,5 +1,6 @@
 using Forge.Common.Render;
 using Forge.Common.UI;
+using Forge.Core;
 using Forge.Editor;
 using Forge.Text;
 using Forge.Theming;
@@ -9,7 +10,7 @@ namespace Forge.Workbench;
 
 public sealed class FindWidget : Panel
 {
-	public const float Width = 419f;
+	public const float Width = 444f;
 	public const float Offset = 0f;
 	public const float RightMargin = 28f;
 
@@ -43,6 +44,7 @@ public sealed class FindWidget : Panel
 	private readonly ActionButton _previous;
 	private readonly ActionButton _next;
 	private readonly ActionButton _inSelection;
+	private readonly ActionButton _saved;
 	private readonly ActionButton _close;
 	private readonly ActionButton _replaceOne;
 	private readonly ActionButton _replaceAll;
@@ -65,11 +67,12 @@ public sealed class FindWidget : Panel
 		_previous = Button(Codicon.ArrowUp, "Previous Match (Shift+Enter)", () => Reveal(Step(View?.Invoke(), -1)));
 		_next = Button(Codicon.ArrowDown, "Next Match (Enter)", () => Reveal(Step(View?.Invoke(), 1)));
 		_inSelection = Button(Codicon.FindSelection, "Find in Selection (Alt+L)", ToggleFindInSelection);
+		_saved = Button(Codicon.Bookmark, "Saved Searches", OpenSaved);
 		_close = Button(Codicon.Close, "Close (Escape)", Hide);
 		_replaceOne = Button(Codicon.Replace, "Replace (Enter)", ReplaceOne);
 		_replaceAll = Button(Codicon.ReplaceAll, "Replace All (Ctrl+Alt+Enter)", ReplaceAll);
 
-		foreach (Panel child in (Panel[])[_find, _replace, _matchCase, _wholeWord, _regex, _preserveCase, _toggleReplace, _previous, _next, _inSelection, _close, _replaceOne, _replaceAll]) AddChild(child);
+		foreach (Panel child in (Panel[])[_find, _replace, _matchCase, _wholeWord, _regex, _preserveCase, _toggleReplace, _previous, _next, _inSelection, _saved, _close, _replaceOne, _replaceAll]) AddChild(child);
 	}
 
 	private InputToggle Option(Codicon icon, string title) => new(icon, title) { Changed = _ => OptionsChanged() };
@@ -77,6 +80,45 @@ public sealed class FindWidget : Panel
 	private static ActionButton Button(Codicon icon, string name, Action action) => new() { Name = name, Icon = icon, Foreground = Theme.EditorForeground, HoverBackground = Theme.ToolbarHoverBackground, CheckedBackground = Theme.InputOptionActiveBackground, CheckedForeground = Theme.InputOptionActiveForeground, Radius = 5f, Action = action };
 
 	public Func<TextView?>? View { get; set; }
+
+	public Func<IReadOnlyList<SavedSearch>>? SavedSearches { get; set; }
+
+	public Action<IReadOnlyList<SavedSearch>>? SavedSearchesChanged { get; set; }
+
+	private SavedSearch CurrentSearch => new(string.Empty, _find.GetString(), _matchCase.Checked, _wholeWord.Checked, _regex.Checked);
+
+	private void OpenSaved() {
+		SavedSearchPopup popup = new(SavedSearches?.Invoke() ?? [], CurrentSearch) { Changed = SavedSearchesChanged, Closed = _find.RequestFocus, Chosen = Apply };
+		popup.Open(ScreenX + _saved.X + _saved.Wide, ScreenY + _saved.Y + _saved.Tall + (4f * Scale));
+	}
+
+	private void Apply(SavedSearch search) {
+		_matchCase.Checked = search.MatchCase;
+		_wholeWord.Checked = search.WholeWord;
+		_regex.Checked = search.Regex;
+		_find.SetText(search.Pattern);
+		_find.History?.Add(_find.Text);
+		OptionsChanged();
+		_find.RequestFocus();
+	}
+
+	public void Restore(FindMemory memory) {
+		_matchCase.Checked = memory.MatchCase;
+		_wholeWord.Checked = memory.WholeWord;
+		_regex.Checked = memory.Regex;
+		_preserveCase.Checked = memory.PreserveCase;
+		_find.History = new InputHistory { Items = memory.QueryHistory };
+		_replace.History = new InputHistory { Items = memory.ReplaceHistory };
+	}
+
+	public void Capture(FindMemory memory) {
+		if (Visible) _find.History?.Add(_find.Text);
+
+		memory.MatchCase = _matchCase.Checked;
+		memory.WholeWord = _wholeWord.Checked;
+		memory.Regex = _regex.Checked;
+		memory.PreserveCase = _preserveCase.Checked;
+	}
 
 	public Action<bool>? Revealed { get; set; }
 
@@ -236,6 +278,7 @@ public sealed class FindWidget : Panel
 	}
 
 	public bool Step(TextView? view, int direction) {
+		_find.History?.Add(_find.Text);
 		Sync(view);
 
 		if (view is null || _model.Matches.Count == 0) return false;
@@ -374,6 +417,8 @@ public sealed class FindWidget : Panel
 		_next.SetBounds(x + (ButtonGap * scale), buttonTop, button, button);
 		x += button + (ButtonGap * scale);
 		_inSelection.SetBounds(x + (ButtonGap * scale), buttonTop, button, button);
+		x += button + (ButtonGap * scale);
+		_saved.SetBounds(x + (ButtonGap * scale), buttonTop, button, button);
 
 		_close.SetBounds(Wide - (CloseRight * scale) - button, CloseTop * scale, button, button);
 

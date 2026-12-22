@@ -3,6 +3,7 @@ namespace Forge.Common.Render;
 public enum Codicon : ushort
 {
 	Add = 0xEA60,
+	Bookmark = 0xEAA5,
 	WholeWord = 0xEB7E,
 	Regex = 0xEB38,
 	Replace = 0xEB3D,

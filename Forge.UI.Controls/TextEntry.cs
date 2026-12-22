@@ -9,6 +9,7 @@ public sealed class TextEntry : Panel
 {
 	private const int BlinkMilliseconds = 530;
 	private const int UndoLimit = 200;
+	private const int HistoryDelay = 500;
 
 	private enum EditKind { None, Typing, Deleting, Other }
 
@@ -16,6 +17,7 @@ public sealed class TextEntry : Panel
 
 	private char[] _buffer = new char[64];
 	private int _length;
+	private long _editedAt;
 	private int _caret;
 	private int _anchor;
 	private bool _caretVisible = true;
@@ -74,6 +76,8 @@ public sealed class TextEntry : Panel
 	public Action? TextChanged { get; set; }
 
 	public Action? Submitted { get; set; }
+
+	public InputHistory? History { get; set; }
 
 	public Action? FocusLost { get; set; }
 
@@ -148,6 +152,7 @@ public sealed class TextEntry : Panel
 	public override void OnKillFocus(Panel? newFocus) {
 		RemoveTickSignal();
 		_dragMode = 0;
+		History?.Add(Text);
 		(FocusLost ?? Submitted)?.Invoke();
 		Repaint();
 	}
@@ -182,7 +187,17 @@ public sealed class TextEntry : Panel
 				MoveTo(Vertical(1), shift);
 				return true;
 
+			case VirtualKey.Up when History is not null && !control && !shift:
+				if (History.Previous(Text) is { } previous) SetText(previous);
+
+				return true;
+
+			case VirtualKey.Down when History is not null && !control && !shift:
+				SetText(History.Next(Text));
+				return true;
+
 			case VirtualKey.Return when Submitted is not null:
+				History?.Add(Text);
 				Submitted();
 				return true;
 
@@ -483,6 +498,9 @@ public sealed class TextEntry : Panel
 
 		Record(kind);
 
+		string? settled = History is not null && _length > 0 && Environment.TickCount64 - _editedAt >= HistoryDelay ? GetString() : null;
+		_editedAt = Environment.TickCount64;
+
 		int start = SelectionStart;
 		int end = SelectionEnd;
 		int length = _length - (end - start) + text.Length;
@@ -494,6 +512,9 @@ public sealed class TextEntry : Panel
 		_length = length;
 		_caret = start + text.Length;
 		_anchor = _caret;
+
+		if (settled is not null && !Text.StartsWith(settled)) History!.Add(settled);
+
 		Changed();
 	}
 

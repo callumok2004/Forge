@@ -575,6 +575,15 @@ public sealed class DebugService : IDebug, IDisposable
 		lock (_watches) return [.. _watches];
 	}
 
+	public void RestoreWatchExpressions(IReadOnlyList<string> expressions) {
+		lock (_watches) {
+			_watches.Clear();
+			_watches.AddRange(expressions);
+		}
+
+		_modelChanged?.Invoke();
+	}
+
 	public void AddWatchExpression(string expression) {
 		lock (_watches) _watches.Add(expression);
 
