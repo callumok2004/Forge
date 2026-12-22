@@ -1150,9 +1150,11 @@ public sealed class SearchView : Panel
 		painter.DrawText(font, after, x, baseline, context);
 	}
 
-	private static ReadOnlySpan<char> Cut(ReadOnlySpan<char> text, out bool cut) {
+	public static ReadOnlySpan<char> Cut(ReadOnlySpan<char> text, out bool cut) {
 		ReadOnlySpan<char> trimmed = text.TrimStart();
-		cut = false;
+		cut = trimmed.Length > MaxPreviewChars;
+
+		if (cut) trimmed = trimmed[^MaxPreviewChars..];
 
 		if (trimmed.Length < BeforeChars) return trimmed;
 
@@ -1166,7 +1168,7 @@ public sealed class SearchView : Panel
 			boundary = i;
 		}
 
-		if (boundary == 0) return trimmed;
+		if (boundary == 0) return cut ? trimmed[^BeforeChars..] : trimmed;
 
 		cut = true;
 		return trimmed[boundary..].TrimStart();

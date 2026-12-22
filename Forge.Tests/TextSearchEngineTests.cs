@@ -42,6 +42,12 @@ public sealed class TextSearchEngineTests : IDisposable
 	}
 
 	[Fact]
+	public void PreviewOfALongLineStaysShort() {
+		Assert.InRange(Forge.Workbench.SearchView.Cut(new string('a', 1_000_000), out bool cut).Length, 1, 250);
+		Assert.True(cut);
+	}
+
+	[Fact]
 	public void MatchCaseRestrictsResults() => Assert.Equal(2, Assert.Single(Search("count", matchCase: true)).Matches.Length);
 
 	[Fact]
