@@ -5,13 +5,14 @@ namespace Forge.Commands;
 
 public sealed class InputQuickPick(string placeholder, string prompt, string value, Action<string?> accepted) : IQuickPickProvider
 {
+	private readonly string _initial = value;
 	private string _text = value;
 
 	public string GetPlaceholder() => placeholder;
 
 	public string GetEmptyMessage() => prompt.Length == 0 ? "Press 'Enter' to confirm your input or 'Escape' to cancel" : $"{prompt} (Press 'Enter' to confirm or 'Escape' to cancel)";
 
-	public string GetInitialText() => value;
+	public string GetInitialText() => _initial;
 
 	public bool AcceptsText() => true;
 

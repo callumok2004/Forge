@@ -66,7 +66,7 @@ public sealed class JsonRpcConnectionTests : IDisposable
 
 	[Fact]
 	public async Task RequestRoundTripsResultAsAnIndependentMutableNode() {
-		Task<JsonNode?> pending = _connection.SendRequestAsync("test/echo", new JsonObject { ["value"] = "héllo ✓" });
+		Task<JsonNode?> pending = _connection.SendRequestAsync("test/echo", new JsonObject { ["value"] = "héllo ✓" }, cancellationToken: TestContext.Current.CancellationToken);
 		JsonObject request = Receive();
 
 		Assert.Equal("test/echo", request["method"]!.GetValue<string>());
@@ -86,7 +86,7 @@ public sealed class JsonRpcConnectionTests : IDisposable
 
 	[Fact]
 	public async Task ElementRequestReturnsRawResult() {
-		Task<System.Text.Json.JsonElement?> pending = _connection.SendRequestElementAsync("test/tokens", null);
+		Task<System.Text.Json.JsonElement?> pending = _connection.SendRequestElementAsync("test/tokens", null, cancellationToken: TestContext.Current.CancellationToken);
 		JsonObject request = Receive();
 		Respond(request["id"]!.GetValue<int>(), """{"data":[0,1,2,3,4]}""");
 
@@ -97,18 +97,18 @@ public sealed class JsonRpcConnectionTests : IDisposable
 
 	[Fact]
 	public async Task NullAndScalarResults() {
-		Task<JsonNode?> nullResult = _connection.SendRequestAsync("a", null);
+		Task<JsonNode?> nullResult = _connection.SendRequestAsync("a", null, cancellationToken: TestContext.Current.CancellationToken);
 		Respond(Receive()["id"]!.GetValue<int>(), "null");
 		Assert.Null(await Within(nullResult));
 
-		Task<JsonNode?> scalar = _connection.SendRequestAsync("b", null);
+		Task<JsonNode?> scalar = _connection.SendRequestAsync("b", null, cancellationToken: TestContext.Current.CancellationToken);
 		Respond(Receive()["id"]!.GetValue<int>(), "42");
 		Assert.Equal(42, (await Within(scalar))!.GetValue<int>());
 	}
 
 	[Fact]
 	public async Task ErrorResponseFaultsTheRequest() {
-		Task<JsonNode?> pending = _connection.SendRequestAsync("test/fail", null);
+		Task<JsonNode?> pending = _connection.SendRequestAsync("test/fail", null, cancellationToken: TestContext.Current.CancellationToken);
 		Send("{\"jsonrpc\":\"2.0\",\"id\":" + Receive()["id"]!.GetValue<int>() + ",\"error\":{\"code\":-32601,\"message\":\"nope\"}}");
 
 		InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(() => Within(pending));
@@ -152,7 +152,7 @@ public sealed class JsonRpcConnectionTests : IDisposable
 		_connection.AsyncRequestHandler = (method, _) => method == "workspace/applyEdit" ? answer.Task : null;
 
 		Send("""{"jsonrpc":"2.0","id":9,"method":"workspace/applyEdit","params":{}}""");
-		await Task.Delay(50);
+		await Task.Delay(50, TestContext.Current.CancellationToken);
 		answer.SetResult(new JsonObject { ["applied"] = true });
 		JsonObject reply = Receive();
 
@@ -162,7 +162,7 @@ public sealed class JsonRpcConnectionTests : IDisposable
 
 	[Fact]
 	public async Task LoneSurrogatesAreRepairedInsteadOfDroppingTheMessage() {
-		Task<JsonNode?> pending = _connection.SendRequestAsync("test/surrogate", null);
+		Task<JsonNode?> pending = _connection.SendRequestAsync("test/surrogate", null, cancellationToken: TestContext.Current.CancellationToken);
 		int id = Receive()["id"]!.GetValue<int>();
 		Respond(id, """{"text":"a\ud800b","pair":"😀"}""");
 
@@ -174,7 +174,7 @@ public sealed class JsonRpcConnectionTests : IDisposable
 
 	[Fact]
 	public async Task DeeplyNestedMessagesParse() {
-		Task<JsonNode?> pending = _connection.SendRequestAsync("test/deep", null);
+		Task<JsonNode?> pending = _connection.SendRequestAsync("test/deep", null, cancellationToken: TestContext.Current.CancellationToken);
 		int id = Receive()["id"]!.GetValue<int>();
 		Respond(id, new string('[', 1000) + new string(']', 1000));
 

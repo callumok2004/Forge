@@ -85,7 +85,7 @@ public class BuildProblemsReportingTests
 			coordinator.SetBuild(host, [.. growing], final: false);
 		}
 
-		await Task.Delay(600);
+		await Task.Delay(600, TestContext.Current.CancellationToken);
 
 		int streamed;
 
