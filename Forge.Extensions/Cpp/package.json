@@ -1,0 +1,12 @@
+{
+	"name": "cpp",
+	"publisher": "forge",
+	"displayName": "C/C++",
+	"description": "C and C++ navigation: definitions, declarations, references, hovers and outline without any build setup.",
+	"version": "1.0.0",
+	"activationEvents": [
+		"onLanguage:c",
+		"onLanguage:cpp"
+	],
+	"contributes": {}
+}
