@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Text;
 
 namespace Forge.Git;
 
@@ -15,8 +16,8 @@ public sealed class GitBlame
 
 	private GitBlame(Commit[] lines) => _lines = lines;
 
-	public static GitBlame? Run(string repositoryRoot, string fullPath, string contents) {
-		string? output = GitProcess.RunWithInput(repositoryRoot, contents, "blame", "--root", "--incremental", "--contents", "-", "--", fullPath);
+	public static GitBlame? Run(string repositoryRoot, string fullPath, string contents, Encoding encoding) {
+		string? output = GitProcess.RunWithInput(repositoryRoot, contents, encoding, "blame", "--root", "--incremental", "--contents", "-", "--", fullPath);
 
 		if (output is null) return null;
 

@@ -26,7 +26,7 @@ public static class GitProcess
 		foreach (string line in error.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) log(stamp + " [info] " + line);
 	}
 
-	public static string? RunWithInput(string workingDirectory, string input, params string[] arguments) {
+	public static string? RunWithInput(string workingDirectory, string input, Encoding encoding, params string[] arguments) {
 		ProcessStartInfo start = new() {
 			FileName = "git",
 			WorkingDirectory = workingDirectory,
@@ -36,7 +36,6 @@ public static class GitProcess
 			UseShellExecute = false,
 			CreateNoWindow = true,
 			StandardOutputEncoding = Encoding.UTF8,
-			StandardInputEncoding = new UTF8Encoding(false),
 		};
 
 		start.ArgumentList.Add("--no-pager");
@@ -52,8 +51,10 @@ public static class GitProcess
 
 			long started = Stopwatch.GetTimestamp();
 			Task<string> error = process.StandardError.ReadToEndAsync();
-			process.StandardInput.Write(input);
-			process.StandardInput.Close();
+
+			using (StreamWriter writer = new(process.StandardInput.BaseStream, encoding)) {
+				writer.Write(input.AsSpan().TrimStart('\uFEFF'));
+			}
 
 			string output = process.StandardOutput.ReadToEnd();
 

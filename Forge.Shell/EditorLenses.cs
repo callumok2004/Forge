@@ -184,9 +184,10 @@ public sealed partial class EditorLenses
 		_requestedVersion = version;
 		_timer?.Dispose();
 		TextSnapshot snapshot = view.Snapshot;
+		System.Text.Encoding encoding = view.Buffer.Encoding;
 
 		_timer = new Timer(_ => Task.Run(() => {
-			GitBlame? blame = GitBlame.Run(root, path, snapshot.GetText());
+			GitBlame? blame = GitBlame.Run(root, path, snapshot.GetText(), encoding);
 
 			Post(() => {
 				if (!string.Equals(path, _blamePath, StringComparison.OrdinalIgnoreCase) || version != _requestedVersion) return;

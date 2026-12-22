@@ -782,7 +782,7 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 		string? entry = Git.GitProcess.Run(root, "ls-files", "-s", "--", relative);
 		string mode = entry is { Length: > 6 } ? entry[..6] : "100644";
 
-		if (Git.GitProcess.RunWithInput(root, staged, "hash-object", "-w", "--stdin", "--path", relative)?.Trim() is not { Length: > 0 } hash) return;
+		if (Git.GitProcess.RunWithInput(root, staged, document.Buffer.Encoding, "hash-object", "-w", "--stdin", "--path", relative)?.Trim() is not { Length: > 0 } hash) return;
 
 		if (Git.GitProcess.Run(root, "update-index", "--add", "--cacheinfo", mode + "," + hash + "," + relative) is null) return;
 
