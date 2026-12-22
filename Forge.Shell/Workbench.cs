@@ -98,20 +98,25 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 		return null;
 	}
 
-	public void OpenPane(EditorPane pane) {
+	public void OpenPane(EditorPane pane, bool background = false) {
 		foreach (EditorGroup group in Groups) {
 			int existing = group.Panes.FindIndex(candidate => candidate?.Id == pane.Id);
 
 			if (existing < 0) continue;
+			if (background) return;
 
 			ActivateGroup(group);
 			Activate(existing);
 			return;
 		}
 
+		bool behind = background && ActiveIndex >= 0;
 		_documents.Add(Document.Untitled(pane.Title, string.Empty));
 		_views.Add(new TextView(_documents[^1].Buffer));
 		_panes.Add(pane);
+
+		if (behind) return;
+
 		ActiveIndex = _documents.Count - 1;
 		SyncBreadcrumbs();
 	}

@@ -329,7 +329,7 @@ public sealed class WorkbenchViews : IWorkbenchViews, IViewDragTarget
 
 		_post(() => {
 			if (beside) _workbench.OpenPaneBeside(pane);
-			else _workbench.OpenPane(pane);
+			else _workbench.OpenPane(pane, background: preserveFocus);
 
 			if (!preserveFocus) pane.RequestFocus();
 
