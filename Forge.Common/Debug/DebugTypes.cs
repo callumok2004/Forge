@@ -79,6 +79,8 @@ public sealed record DebugOutput(string Category, string Text, string? SourcePat
 	public string? SessionId { get; init; }
 }
 
+public readonly record struct CaughtExceptions(string Path, int Line, int Count, string? Type);
+
 public sealed record DebugSessionInfo(string Id, string Name, DebugState State);
 
 public sealed record DebugCapabilities

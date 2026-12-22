@@ -31,6 +31,8 @@ public sealed class DebugService : IDebug, IDisposable
 
 	public event Action<string, string, int>? ProcessStarted;
 
+	public event Action<string, IReadOnlyList<CaughtExceptions>>? ExceptionsCaught;
+
 	public event Action<string>? SessionStarted;
 
 	public event Action<string>? SessionEnded;
@@ -226,6 +228,7 @@ public sealed class DebugService : IDebug, IDisposable
 		session.Log += line => _output?.Invoke(new DebugOutput("console", line + "\n", null, 0) { SessionId = session.Id });
 		session.ThreadsChanged += () => _modelChanged?.Invoke();
 		session.BreakpointChanged += OnBreakpointChanged;
+		session.ExceptionsCaught += lines => ExceptionsCaught?.Invoke(session.Id, lines);
 		session.ProcessStarted += pid => ProcessStarted?.Invoke(session.Id, resolved.Name, pid);
 
 		session.Stopped += (_, _) => {

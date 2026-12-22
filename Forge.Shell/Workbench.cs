@@ -555,7 +555,7 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 
 			merged ??= new Dictionary<int, LineHint>(single!);
 
-			foreach ((int line, LineHint hint) in hints) merged.TryAdd(line, hint);
+			foreach ((int line, LineHint hint) in hints) LineHint.Add(merged, line, hint);
 		}
 
 		IReadOnlyDictionary<int, LineHint>? result = merged ?? single;

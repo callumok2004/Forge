@@ -376,7 +376,7 @@ public sealed class IntelliSense(IEditorHost workbench, Action refresh) : IIntel
 
 		Dictionary<int, LineHint> merged = new(language);
 
-		foreach ((int line, LineHint hint) in extension) merged.TryAdd(line, hint);
+		foreach ((int line, LineHint hint) in extension) LineHint.Add(merged, line, hint);
 
 		_languageHints = language;
 		_extensionHints = extension;

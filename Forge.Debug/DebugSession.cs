@@ -87,6 +87,8 @@ public sealed class DebugSession : IDisposable
 
 	public event Action<JsonNode?>? BreakpointChanged;
 
+	public event Action<IReadOnlyList<CaughtExceptions>>? ExceptionsCaught;
+
 	public event Action<string, string?>? RunInTerminalRequested;
 
 	public IReadOnlyList<DebugThread> Threads {
@@ -438,6 +440,16 @@ public sealed class DebugSession : IDisposable
 			case "breakpoint":
 				BreakpointChanged?.Invoke(body?["breakpoint"]);
 				break;
+
+			case "caughtExceptions": {
+				List<CaughtExceptions> lines = [];
+
+				foreach (JsonNode? line in body?["lines"] as JsonArray ?? [])
+					if (line?["source"]?["path"]?.GetValue<string>() is { } path) lines.Add(new CaughtExceptions(path, line["line"]?.GetValue<int>() ?? 0, line["count"]?.GetValue<int>() ?? 0, line["type"]?.GetValue<string>()));
+
+				ExceptionsCaught?.Invoke(lines);
+				break;
+			}
 
 			case "process":
 				if (body?["systemProcessId"]?.GetValue<int>() is int pid and > 0) ProcessStarted?.Invoke(pid);

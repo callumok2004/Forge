@@ -505,6 +505,18 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 		BreakpointTracker breakpoints = new(debugger.Breakpoints);
 		workbench.DocumentAdded += breakpoints.Track;
 		workbench.DocumentRemoved += breakpoints.Untrack;
+
+		CaughtExceptionHints caughtExceptions = new(hints => {
+			workbench.SetLineHints("exceptions", hints);
+			window.Invalidate();
+		});
+		breakpoints.Edited += caughtExceptions.Edited;
+		debugger.SessionStarted += id => uiWork.Enqueue(() => caughtExceptions.Start(id));
+		debugger.SessionEnded += id => uiWork.Enqueue(() => caughtExceptions.End(id));
+		debugger.ExceptionsCaught += (id, lines) => {
+			uiWork.Enqueue(() => caughtExceptions.Update(id, lines));
+			window.Invalidate();
+		};
 		workbench.DocumentSaved += document => {
 			if (document.Path is { } saved) debugger.Breakpoints.CommitMoves(saved);
 		};
