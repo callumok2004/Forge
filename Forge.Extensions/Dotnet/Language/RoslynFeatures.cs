@@ -7,7 +7,7 @@ using Forge.Extensions.Dotnet.Solution;
 
 namespace Forge.Extensions.Dotnet.Language;
 
-public sealed class RoslynFeatures(RoslynLanguageClient server, DotnetSettings settings, CodeActionRunner actions, ICommandHost host, TypeLayoutFeature layout) : ILanguageFeatures
+public sealed class RoslynFeatures(RoslynLanguageClient server, DotnetSettings settings, CodeActionRunner actions, ICommandHost host, TypeLayoutFeature layout, AllocationHints allocations) : ILanguageFeatures
 {
 	public bool Handles(string path) => ProjectDiscovery.IsSource(path);
 
@@ -67,32 +67,36 @@ public sealed class RoslynFeatures(RoslynLanguageClient server, DotnetSettings s
 		return [.. symbols.Select(static symbol => new WorkspaceSymbol(symbol.Name, symbol.Container, (SymbolKind)symbol.Kind, symbol.Path, symbol.Line, symbol.Column))];
 	}
 
-	public int LineHintsVersion => layout.Version;
+	public int LineHintsVersion => layout.Version + allocations.Version;
 
 	private readonly EnumValues _enumValues = new();
 
 	public IReadOnlyDictionary<int, LineHint>? LineHints(string path, int version) {
 		IReadOnlyDictionary<int, LineHint>? sizes = layout.Hints(path, version);
 		IReadOnlyDictionary<int, LineHint>? enums = _enumValues.Hints(path, version, () => host.GetDocumentText(path));
+		IReadOnlyDictionary<int, LineHint>? hidden = allocations.Hints(path, version, () => host.GetDocumentText(path));
 
-		if (enums is null) return sizes;
+		if (ReferenceEquals(sizes, _mergedSizes) && ReferenceEquals(enums, _mergedEnums) && ReferenceEquals(hidden, _mergedHidden)) return _merged;
 
-		if (sizes is null) return enums;
+		(_mergedSizes, _mergedEnums, _mergedHidden) = (sizes, enums, hidden);
+		_merged = Merge(Merge(sizes, enums), hidden);
+		return _merged;
+	}
 
-		if (ReferenceEquals(sizes, _mergedSizes) && ReferenceEquals(enums, _mergedEnums)) return _merged;
+	private static IReadOnlyDictionary<int, LineHint>? Merge(IReadOnlyDictionary<int, LineHint>? first, IReadOnlyDictionary<int, LineHint>? second) {
+		if (first is not { Count: > 0 }) return second;
+		if (second is not { Count: > 0 }) return first;
 
-		Dictionary<int, LineHint> merged = new(enums);
+		Dictionary<int, LineHint> merged = new(first);
 
-		foreach ((int line, LineHint hint) in sizes) merged[line] = hint;
+		foreach ((int line, LineHint hint) in second) merged.TryAdd(line, hint);
 
-		_mergedSizes = sizes;
-		_mergedEnums = enums;
-		_merged = merged;
 		return merged;
 	}
 
 	private IReadOnlyDictionary<int, LineHint>? _mergedSizes;
 	private IReadOnlyDictionary<int, LineHint>? _mergedEnums;
+	private IReadOnlyDictionary<int, LineHint>? _mergedHidden;
 	private IReadOnlyDictionary<int, LineHint>? _merged;
 
 	public async Task<IReadOnlyList<DocumentHighlight>> DocumentHighlightsAsync(string path, int line, int column) {

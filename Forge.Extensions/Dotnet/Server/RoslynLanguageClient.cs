@@ -32,6 +32,7 @@ public sealed partial class RoslynLanguageClient : IDisposable
 		Workspace = new WorkspaceRequests(this);
 		Typing = new TypingRequests(this);
 		Highlights = new HighlightRequests(this);
+		Allocations = new AllocationRequests(this);
 		Rename = new RenameRequests(this);
 		CodeActions = new CodeActionRequests(this);
 		CodeLenses = new CodeLensRequests(this);
@@ -47,6 +48,8 @@ public sealed partial class RoslynLanguageClient : IDisposable
 	public RenameRequests Rename { get; }
 
 	public HighlightRequests Highlights { get; }
+
+	public AllocationRequests Allocations { get; }
 
 	public TypingRequests Typing { get; }
 

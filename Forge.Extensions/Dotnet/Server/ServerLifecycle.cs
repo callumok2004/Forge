@@ -196,7 +196,9 @@ public sealed class ServerLifecycle(RoslynLanguageClient server, SolutionWorkspa
 		server.CodeLenses.Changed += host.Refresh;
 		TypeLayoutFeature layout = CreateLayout(host);
 		server.ProjectsLoaded += layout.Refresh;
-		host.ProvideLanguageFeatures(new RoslynFeatures(server, settings, actions, host, layout));
+		AllocationHints allocations = new(server.Allocations, settings, host.Refresh);
+		server.ProjectsLoaded += allocations.Refresh;
+		host.ProvideLanguageFeatures(new RoslynFeatures(server, settings, actions, host, layout, allocations));
 		host.ObserveDocuments((kind, path, text) => OnDocument(host, kind, path, text));
 	}
 

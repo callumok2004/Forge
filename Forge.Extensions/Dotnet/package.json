@@ -43,6 +43,11 @@
 					"default": true,
 					"description": "Apply saved C# changes to the running program while debugging."
 				},
+				"dotnet.allocationHints.enabled": {
+					"type": "boolean",
+					"default": true,
+					"description": "Show which lines allocate without saying so: boxing, closures, delegates, params arrays, strings, enumerators and LINQ."
+				},
 				"dotnet.layout.enabled": {
 					"type": "boolean",
 					"default": true,
