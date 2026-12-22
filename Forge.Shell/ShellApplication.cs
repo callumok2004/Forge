@@ -1516,6 +1516,9 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 		workbench.FileOpened += path => extensions.FileOpened(host, path);
 		workbench.CommandInvoked += id => extensions.CommandInvoked(host, id);
 
+		foreach (Document document in workbench.AllDocuments.ToArray())
+			if (document.Path is { } opened) extensions.FileOpened(host, opened);
+
 		workbench.Panel.Output.Append($"Extensions: {extensions.Active().Count} activated");
 
 		IExtensionRegistry registry = new ExtensionRegistry();
