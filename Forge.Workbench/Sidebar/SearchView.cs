@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 
+using Forge.Editor;
+using Forge.Text;
 using Forge.Common.Render;
 using Forge.Common.UI;
 using Forge.Core;
@@ -508,18 +510,10 @@ public sealed class SearchView : Panel
 
 		if (_regex.Checked && _activeRegex is { } regex) {
 			Match found = regex.Match(line, match.Column);
-			replacement = found.Success && found.Index == match.Column ? found.Result(pattern) : pattern;
+			replacement = found.Success && found.Index == match.Column ? found.Result(SearchPattern.Unescape(pattern)) : SearchPattern.Unescape(pattern);
 		}
 
-		if (!_preserveCase.Checked || matched.Length == 0 || replacement.Length == 0) return replacement;
-
-		if (matched.ToUpperInvariant() == matched) return replacement.ToUpperInvariant();
-
-		if (matched.ToLowerInvariant() == matched) return replacement.ToLowerInvariant();
-
-		if (char.IsUpper(matched[0])) return char.ToUpperInvariant(replacement[0]) + replacement[1..];
-
-		return replacement;
+		return _preserveCase.Checked ? FindModel.PreserveCase(matched, replacement) : replacement;
 	}
 
 	private void ReplaceFile(int fileIndex) {

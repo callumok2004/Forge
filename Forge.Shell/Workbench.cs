@@ -1439,10 +1439,12 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 		return true;
 	}
 
-	private int _untitledCount;
-
 	public void NewUntitled() {
-		Open(Document.Untitled($"Untitled-{++_untitledCount}", string.Empty));
+		int number = 1;
+
+		while (AllDocuments.Any(document => document.Path is null && document.Name == $"Untitled-{number}")) number++;
+
+		Open(Document.Untitled($"Untitled-{number}", string.Empty));
 		RestoreEditorFocus();
 	}
 

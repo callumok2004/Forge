@@ -3,6 +3,8 @@ using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
+
+using Forge.Text;
 using Microsoft.Win32.SafeHandles;
 
 namespace Forge.Search;
@@ -43,7 +45,7 @@ public static class TextSearchEngine
 
 		if (query.Pattern.Length == 0) return null;
 
-		string pattern = query.IsRegex ? query.Pattern : Regex.Escape(query.Pattern);
+		string pattern = query.IsRegex ? SearchPattern.ForAnyLineEnding(query.Pattern) : Regex.Escape(query.Pattern);
 
 		if (query.WholeWord) pattern = "(?<![^\\s" + SeparatorClass + "])(?:" + pattern + ")(?![^\\s" + SeparatorClass + "])";
 
@@ -55,7 +57,7 @@ public static class TextSearchEngine
 			return new Regex(pattern, options, TimeSpan.FromSeconds(2));
 		}
 		catch (ArgumentException exception) {
-			error = exception.Message;
+			error = exception.Message.Replace(pattern, query.Pattern, StringComparison.Ordinal);
 			return null;
 		}
 	}

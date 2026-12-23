@@ -190,6 +190,7 @@ public sealed class FindWidget : Panel
 		_attached.CurrentFindMatch = -1;
 		_attached.FindScope = null;
 		_attached = null;
+		_model.Forget();
 	}
 
 	public void SetReplaceVisible(bool visible) {
@@ -300,7 +301,7 @@ public sealed class FindWidget : Panel
 	}
 
 	public void ReplaceOne() {
-		if (View?.Invoke() is not { } view) return;
+		if (!Visible || View?.Invoke() is not { } view) return;
 
 		Sync(view);
 
@@ -329,24 +330,25 @@ public sealed class FindWidget : Panel
 	}
 
 	public void ReplaceAll() {
-		if (View?.Invoke() is not { } view) return;
+		if (!Visible || View?.Invoke() is not { } view) return;
 
-		Sync(view);
+		FindModel all = new() { Limit = int.MaxValue };
+		all.Update(view.Snapshot, _find.GetString(), Options, _scope);
 
-		if (_model.Matches.Count == 0) return;
+		if (all.Matches.Count == 0) return;
 
 		string text = view.Snapshot.GetText();
 		string replacement = _replace.GetString();
-		FindMatch[] matches = [.. _model.Matches];
+		IReadOnlyList<FindMatch> matches = all.Matches;
 
 		view.PushUndoStop();
 		view.Buffer.BeginEdit();
 
 		int delta = 0;
 
-		for (int i = matches.Length - 1; i >= 0; i--) {
+		for (int i = matches.Count - 1; i >= 0; i--) {
 			FindMatch match = matches[i];
-			string value = view.Buffer.LineEnding.Normalize(_model.ReplacementFor(text, match, replacement, _preserveCase.Checked));
+			string value = view.Buffer.LineEnding.Normalize(all.ReplacementFor(text, match, replacement, _preserveCase.Checked));
 			view.Buffer.Replace(match.Start, match.Length, value);
 			delta += value.Length - match.Length;
 		}

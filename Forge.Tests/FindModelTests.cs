@@ -66,6 +66,17 @@ public class FindModelTests
 		Assert.Equal("1a", model.ReplacementFor(text, model.Matches[0], "$2$1", false));
 	}
 
+	[Theory]
+	[InlineData("foo$", "0+3 10+3")]
+	[InlineData("o.*$", "1+2 11+2")]
+	[InlineData(@"\nb", "3+3")]
+	[InlineData("[$.]", "15+1")]
+	public void RegexesTreatCrlfAsOneLineBreak(string pattern, string expected) {
+		FindModel model = Find("foo\r\nbar\r\nfoo\r\n$", pattern, new FindOptions(true, false, true));
+
+		Assert.Equal(expected, string.Join(' ', model.Matches.Select(static match => $"{match.Start}+{match.Length}")));
+	}
+
 	[Fact]
 	public void InvalidRegexReportsNoMatches() {
 		FindModel model = Find("abc", "(", new FindOptions(false, false, true));

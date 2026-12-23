@@ -28,6 +28,8 @@ public sealed class FindModel
 
 	public bool InvalidPattern { get; private set; }
 
+	public void Forget() => _version = -1;
+
 	public bool Update(TextSnapshot snapshot, string query, FindOptions options, (int Start, int End)? scope) {
 		if (snapshot.Version == _version && query == _query && options == _options && scope == _scope) return false;
 
@@ -47,7 +49,7 @@ public sealed class FindModel
 
 		if (options.Regex) {
 			try {
-				_regex = new Regex(query, RegexOptions.Multiline | RegexOptions.CultureInvariant | (options.MatchCase ? RegexOptions.None : RegexOptions.IgnoreCase), TimeSpan.FromSeconds(2));
+				_regex = new Regex(SearchPattern.ForAnyLineEnding(query), RegexOptions.Multiline | RegexOptions.CultureInvariant | (options.MatchCase ? RegexOptions.None : RegexOptions.IgnoreCase), TimeSpan.FromSeconds(2));
 			}
 			catch (ArgumentException) {
 				InvalidPattern = true;
@@ -136,41 +138,10 @@ public sealed class FindModel
 
 		if (_options.Regex && _regex is not null) {
 			Match match = _regex.Match(text, target.Start);
-			result = match.Success && match.Index == target.Start ? match.Result(Unescape(replacement)) : Unescape(replacement);
+			result = match.Success && match.Index == target.Start ? match.Result(SearchPattern.Unescape(replacement)) : SearchPattern.Unescape(replacement);
 		}
 
 		return preserveCase ? PreserveCase(matched, result) : result;
-	}
-
-	private static string Unescape(string replacement) {
-		StringBuilder builder = new(replacement.Length);
-
-		for (int i = 0; i < replacement.Length; i++) {
-			char c = replacement[i];
-
-			if (c == '\\' && i + 1 < replacement.Length) {
-				char next = replacement[i + 1];
-
-				switch (next) {
-					case 'n':
-						builder.Append('\n');
-						i++;
-						continue;
-					case 't':
-						builder.Append('\t');
-						i++;
-						continue;
-					case '\\':
-						builder.Append('\\');
-						i++;
-						continue;
-				}
-			}
-
-			builder.Append(c);
-		}
-
-		return builder.ToString();
 	}
 
 	public static string PreserveCase(string matched, string replacement) {
