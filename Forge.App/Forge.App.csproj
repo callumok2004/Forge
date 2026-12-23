@@ -15,6 +15,7 @@
 	<PropertyGroup Condition="'$(PublishAot)'=='true'">
 		<IlcOptimizationPreference>Speed</IlcOptimizationPreference>
 		<IlcFoldIdenticalMethodBodies>true</IlcFoldIdenticalMethodBodies>
+		<NoWarn>$(NoWarn);IL2104;IL3002;IL3053</NoWarn>
 	</PropertyGroup>
 
 	<ItemGroup Condition="'$(PublishAot)'=='true'">
