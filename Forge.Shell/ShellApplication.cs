@@ -41,7 +41,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			return Boot(args);
 		}
 		catch (Exception exception) {
-			ReportFatal(exception);
+			UnexpectedErrors.ReportFatal(exception);
 			return 1;
 		}
 	}
@@ -56,7 +56,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			_pendingUris.Add(launchUri);
 		}
 
-		AppWindow.FatalHandler = ReportFatal;
+		AppWindow.FatalHandler = UnexpectedErrors.ReportFatal;
 
 		Settings settings = Settings.Load(UserData.SettingsPath);
 		SettingsSchema.ExtensionDirectories = [Path.Combine(AppContext.BaseDirectory, "Extensions"), VSCodeExtensions.DefaultDirectory];
@@ -272,6 +272,8 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 
 		workbench.Post = Post;
 
+		new UnexpectedErrors(workbench, Post).Attach();
+
 #if FORGE_DEBUG
 		NativeForkCheck.Start(workbench);
 #endif
@@ -470,11 +472,19 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 		window.Events.PlacementChanged += () => window.CaptureState().Save(UserData.WindowStatePath);
 
 		bool confirmedExit = false;
+		using DocumentBackups backups = new(workbench, rootPath, Post);
 
 		window.Events.CloseRequested = () => {
 			if (confirmedExit || !workbench.HasUnsaved()) return true;
 
+			if (DocumentBackups.Enabled) {
+				workbench.SaveBeforeExit();
+
+				if (backups.Sync(wait: true)) return true;
+			}
+
 			workbench.ConfirmUnsaved([.. workbench.AllDocuments], () => {
+				backups.Discard();
 				confirmedExit = true;
 				window.CloseWindow();
 			});
@@ -549,6 +559,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 
 		RestoreWorkspace(workbench, memory);
 		OpenInitialFiles(workbench, args);
+		backups.Restore();
 		UpdateTitle(window, workbench, rootPath);
 
 		WireEvents(window, device, painter, fonts, settings, workbench, ambient, debugger, uiWork, rootPath);
@@ -1253,6 +1264,8 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 				catch (Exception exception) when (exception is InvalidOperationException or IOException) {
 					workbench.Panel.Output.Append($"Debug UI update failed: {exception.Message}", OutputLevel.Error);
 				}
+				catch (Exception exception) when (AppWindow.ErrorHandler?.Invoke(exception) == true) {
+				}
 			}
 
 			if (ambient.Tick(delta)) ambient.Damage(window.Invalidate, device.Width, device.Height);
@@ -1678,17 +1691,4 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 	private static int LastMouseX { get; set; }
 
 	private static int LastMouseY { get; set; }
-
-	private static void ReportFatal(Exception exception) {
-		string report = exception.ToString();
-
-		try {
-			string path = Path.Combine(AppContext.BaseDirectory, "forge-crash.log");
-			File.AppendAllText(path, $"{DateTime.Now:O}{Environment.NewLine}{report}{Environment.NewLine}{Environment.NewLine}");
-		}
-		catch {
-		}
-
-		Win32.MessageBox(0, report, "Forge failed", Win32.MbIconError);
-	}
 }

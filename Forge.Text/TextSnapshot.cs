@@ -42,6 +42,20 @@ public sealed class TextSnapshot
 
 	public LineEnding LineEnding { get; }
 
+	public void WriteTo(TextWriter writer) {
+		const int chunkSize = 64 * 1024;
+
+		char[] chunk = System.Buffers.ArrayPool<char>.Shared.Rent(chunkSize);
+
+		for (int offset = 0; offset < Length; offset += chunkSize) {
+			int count = Math.Min(chunkSize, Length - offset);
+			CopyTo(offset, count, chunk);
+			writer.Write(chunk, 0, count);
+		}
+
+		System.Buffers.ArrayPool<char>.Shared.Return(chunk);
+	}
+
 	public char this[int offset] {
 		get {
 			int index = FindPieceByOffset(offset);

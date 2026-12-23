@@ -1217,6 +1217,13 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 		return true;
 	}
 
+	public void Activate(Document document) {
+		if (GroupOf(document) is not { } group) return;
+
+		ActivateGroup(group);
+		Activate(group.Documents.IndexOf(document));
+	}
+
 	public void Activate(int index) {
 		if (index >= 0 && index < _documents.Count) {
 			ActiveIndex = index;
@@ -1317,7 +1324,7 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 		}
 
 		if (AutoSaveMode != "off" && dirty.TrueForAll(static document => document.SourcePath is not null)) {
-			foreach (Document document in dirty) Save(document);
+			SaveQuietly(dirty);
 
 			if (dirty.TrueForAll(static document => !document.IsDirty())) {
 				proceed();
@@ -1332,6 +1339,14 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 			if (result == ConfirmDialog.Secondary) proceed();
 			else if (result == ConfirmDialog.Primary) SaveThenProceed(dirty, 0, proceed);
 		});
+	}
+
+	public void SaveBeforeExit() {
+		if (AutoSaveMode != "off") SaveQuietly([.. AllDocuments.Where(static document => document.SourcePath is not null && !document.Buffer.ReadOnly && document.IsDirty())]);
+	}
+
+	private void SaveQuietly(List<Document> documents) {
+		foreach (Document document in documents) Save(document);
 	}
 
 	private static string FileNames(List<Document> documents) {
@@ -1380,11 +1395,55 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 		foreach (Document document in AllDocuments) {
 			if (document.Path is not { } path) continue;
 
-			if (path.Equals(from, StringComparison.OrdinalIgnoreCase)) document.Moved(to);
-			else if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) document.Moved(System.IO.Path.Combine(to, path[prefix.Length..]));
+			string? target = path.Equals(from, StringComparison.OrdinalIgnoreCase) ? to : path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? System.IO.Path.Combine(to, path[prefix.Length..]) : null;
+
+			if (target is not null) Retarget(document, () => { document.Moved(target); return true; });
 		}
+	}
+
+	public bool SaveAs(Document document, string target) {
+		document = document.Source ?? document;
+
+		if (string.Equals(document.Path, target, StringComparison.OrdinalIgnoreCase)) return document.Save(overwrite: true);
+
+		if (FindDocument(PathKey.Normalize(target)) is { } replaced)
+			foreach (EditorGroup group in Groups.ToArray()) Close(group, group.Documents.IndexOf(replaced));
+
+		if (!Retarget(document, () => document.SaveAs(target))) return false;
+
+		DocumentSaved?.Invoke(document);
+		RepositoryFor(target)?.Refresh();
+		return true;
+	}
+
+	private bool Retarget(Document document, Func<bool> move) {
+		string? previous = document.Path;
+
+		DocumentRemoved?.Invoke(document);
+
+		bool moved = move();
+
+		if (moved && previous is not null && _publishedVersions.Remove(previous)) PublishDocument(DocumentEvent.Closed, previous, null);
+
+		DocumentAdded?.Invoke(document);
+
+		if (!moved) return false;
+
+		foreach (TextView view in ViewsOf(document)) view.Retarget(document.Path);
+
+		if (document.Path is { } path) FileOpened?.Invoke(path);
 
 		foreach (EditorGroup group in Groups) group.Tabs.Repaint();
+
+		SyncBreadcrumbs();
+		return true;
+	}
+
+	private int _untitledCount;
+
+	public void NewUntitled() {
+		Open(Document.Untitled($"Untitled-{++_untitledCount}", string.Empty));
+		RestoreEditorFocus();
 	}
 
 	public void PathDeleted(string deleted) {

@@ -270,12 +270,16 @@ public sealed unsafe class AppWindow : IAppWindow, IDisposable
 
 	public static Action<Exception>? FatalHandler { get; set; }
 
+	public static Func<Exception, bool>? ErrorHandler { get; set; }
+
 	[UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
 	private static nint WindowProcedure(nint hwnd, uint message, nint wParam, nint lParam) {
 		try {
 			return Dispatch(hwnd, message, wParam, lParam);
 		}
 		catch (Exception exception) {
+			if (ErrorHandler?.Invoke(exception) == true) return 0;
+
 			FatalHandler?.Invoke(exception);
 			Win32.PostQuitMessage(1);
 			return 0;

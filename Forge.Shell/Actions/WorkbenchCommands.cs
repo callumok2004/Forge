@@ -20,6 +20,8 @@ public static class WorkbenchCommands
 			context.Refresh();
 		}, keybinding, when));
 
+		Add("workbench.action.files.newUntitledFile", "New Untitled Text File", "File", workbench.NewUntitled, "Ctrl+N");
+
 		Add("workbench.action.files.openFile", "Open File...", "File", () => {
 			if (FileDialog.OpenFile(context.Window.Handle) is { } path) workbench.OpenFile(path);
 		}, "Ctrl+O");
@@ -33,10 +35,10 @@ public static class WorkbenchCommands
 		Add("editor.action.formatDocument", "Format Document", "Editor", workbench.FormatActive, "Shift+Alt+F");
 		Add("workbench.action.files.saveWithoutFormatting", "Save without Formatting", "File", () => workbench.SaveExplicit(participants: false), "Ctrl+K Ctrl+Shift+S");
 
-		workbench.SaveUntitled = document => FileDialog.SaveFile(context.Window.Handle, document.Name) is { } target && document.SaveAs(target);
+		workbench.SaveUntitled = document => FileDialog.SaveFile(context.Window.Handle, document.Name) is { } target && workbench.SaveAs(document, target);
 
 		Add("workbench.action.files.saveAs", "Save As...", "File", () => {
-			if (workbench.ActiveDocument is { } document && FileDialog.SaveFile(context.Window.Handle, document.Name) is { } target) document.SaveAs(target);
+			if (workbench.ActiveDocument is { } document && FileDialog.SaveFile(context.Window.Handle, document.Name) is { } target) workbench.SaveAs(document, target);
 		}, "Ctrl+Shift+S");
 
 		Add("workbench.action.closeActiveEditor", "Close Editor", "View", workbench.CloseActive, "Ctrl+W");

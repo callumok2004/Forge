@@ -51,6 +51,17 @@ public sealed class Document : IDocument
 
 	public static Document Virtual(string uri, string name, string text) => new(null, name, new TextBuffer(text)) { VirtualUri = uri };
 
+	public static Document Restored(string name, string text) => new(null, name, new TextBuffer(text)) { _savedState = int.MinValue };
+
+	public void RestoreBackup(string text, DateTime diskStamp) {
+		string current = Buffer.GetText();
+
+		if (string.Equals(current, text, StringComparison.Ordinal)) return;
+
+		Buffer.ReplaceChanged(current, text);
+		DiskStamp = diskStamp;
+	}
+
 	public string? VirtualUri { get; private init; }
 
 	public DateTime DiskStamp { get; private set; }
@@ -166,7 +177,7 @@ public sealed class Document : IDocument
 
 		try {
 			using (StreamWriter writer = new(temporary, append: false, Buffer.Encoding)) {
-				WriteTo(writer);
+				Buffer.CreateSnapshot().WriteTo(writer);
 			}
 
 			stamp = Stamp(temporary);
@@ -192,19 +203,6 @@ public sealed class Document : IDocument
 		_savedState = Buffer.State;
 		DiskStamp = stamp;
 		return true;
-	}
-
-	private void WriteTo(StreamWriter writer) {
-		const int chunkSize = 64 * 1024;
-
-		TextSnapshot snapshot = Buffer.CreateSnapshot();
-		char[] chunk = new char[chunkSize];
-
-		for (int offset = 0; offset < snapshot.Length; offset += chunkSize) {
-			int count = Math.Min(chunkSize, snapshot.Length - offset);
-			snapshot.CopyTo(offset, count, chunk);
-			writer.Write(chunk, 0, count);
-		}
 	}
 
 	private static void TryDelete(string path) {

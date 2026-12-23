@@ -561,6 +561,12 @@ public sealed partial class TextView : ITextView
 
 	public void Detach() => Buffer.Changed -= OnBufferChanged;
 
+	public void Retarget(string? path) {
+		Path = path;
+		Highlighter.SetLanguage(Languages.ForPath(path));
+		Semantics = [];
+	}
+
 	public void CopyState(TextView from) {
 		Highlighter.SetLanguage(from.Highlighter.Language);
 		Semantics = from.Semantics;
@@ -630,7 +636,7 @@ public sealed partial class TextView : ITextView
 
 	public float LastViewportHeight { get; private set; }
 
-	public string? Path { get; }
+	public string? Path { get; private set; }
 
 	public Highlighter Highlighter { get; }
 
