@@ -18,13 +18,19 @@ public sealed class TieredRegex
 		_current = regex;
 		_uses = final ? PromoteAfter : 0;
 		AnchorsAtStart = regex.ToString().Contains("\\G", StringComparison.Ordinal);
+		AnchorsAtFileStart = regex.ToString().Contains("\\A", StringComparison.Ordinal);
 	}
 
 	public static TimeSpan StartDelay { get; set; } = TimeSpan.FromSeconds(2);
 
 	public bool AnchorsAtStart { get; }
 
+	public bool AnchorsAtFileStart { get; }
+
 	private TieredRegex? _unanchored;
+	private TieredRegex? _notFirst;
+
+	public TieredRegex NotFirstLine => !AnchorsAtFileStart ? this : _notFirst ??= Create(_current.ToString().Replace("\\A", "(?!)", StringComparison.Ordinal)) ?? this;
 
 	public TieredRegex Unanchored {
 		get {

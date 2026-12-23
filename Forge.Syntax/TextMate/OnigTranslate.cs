@@ -44,6 +44,9 @@ internal sealed class OnigParser(string pattern)
 	private const string AnyCharacter = @"[\s\S]";
 	private const string LineBreak = @"(?>\r\n|[\n\x0B\f\r\u0085\u2028\u2029])";
 
+	public const string LineStart = @"^(?!\z)";
+	public const string LineEnd = "$";
+
 	private int _at;
 	private bool _extended;
 
@@ -171,7 +174,7 @@ internal sealed class OnigParser(string pattern)
 
 			case '^' or '$' or '.':
 				_at++;
-				return new OnigAtom(c.ToString());
+				return new OnigAtom(c switch { '^' => LineStart, '$' => LineEnd, _ => "." });
 
 			default:
 				return new OnigAtom(OnigText.Literal(Rune()));
@@ -302,7 +305,7 @@ internal sealed class OnigParser(string pattern)
 
 		if (c is 'A' or 'z' or 'Z' or 'G' or 'b' or 'B' or 'w' or 'W' or 'd' or 'D' or 's' or 'S') {
 			_at++;
-			return new OnigAtom($@"\{c}");
+			return new OnigAtom(c == 'z' ? @"(?:$(?!\n)(?<!\n))" : $@"\{c}");
 		}
 
 		if (c is 'h' or 'H') {
@@ -523,10 +526,14 @@ internal sealed class OnigClass
 
 		for (int from = Math.Max(low, 0x10000); from <= high;) {
 			int to = Math.Min(high, from | 0x3FF);
+
+			if ((from & 0x3FF) == 0 && (high & 0x3FF) == 0x3FF) to = high;
+			else if ((from & 0x3FF) == 0 && high - from > 0x400) to = (high & ~0x3FF) - 1;
+
 			string first = char.ConvertFromUtf32(from);
 			string last = char.ConvertFromUtf32(to);
 
-			_others.Add(new OnigAtom($@"(?:\u{(int)first[0]:X4}[\u{(int)first[1]:X4}-\u{(int)last[1]:X4}])"));
+			_others.Add(new OnigAtom(first[0] == last[0] ? $@"(?:\u{(int)first[0]:X4}[\u{(int)first[1]:X4}-\u{(int)last[1]:X4}])" : $@"(?:[\u{(int)first[0]:X4}-\u{(int)last[0]:X4}][\uDC00-\uDFFF])"));
 			from = to + 1;
 		}
 	}
@@ -685,7 +692,7 @@ internal sealed class OnigEmitter(OnigGroups groups)
 			case OnigQuantifier quantifier:
 				if (quantifier.Possessive) _builder.Append("(?>");
 
-				WriteScoped(quantifier.Target, quantifier.Target is OnigSequence or OnigAlternation or OnigQuantifier { Possessive: false } or OnigAtom { Text: "^" or "$" });
+				WriteScoped(quantifier.Target, quantifier.Target is OnigSequence or OnigAlternation or OnigQuantifier { Possessive: false } or OnigAtom { Text: OnigParser.LineStart or OnigParser.LineEnd });
 				_builder.Append(quantifier.Text);
 
 				if (quantifier.Possessive) _builder.Append(')');

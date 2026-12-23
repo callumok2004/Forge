@@ -6,23 +6,24 @@ public readonly record struct ScopedToken(int Start, int Length, IReadOnlyList<s
 
 public sealed class GrammarState
 {
-	public static readonly GrammarState Root = new(null, null, [], null, null, -1);
+	public static readonly GrammarState Root = new(null, null, [], [], null, null, false);
+	public static readonly GrammarState Resumed = new(null, null, [], [], null, null, false);
 
-	private GrammarState(GrammarState? parent, GrammarRule? rule, IReadOnlyList<string> scopes,
-		string? endPattern, string? whilePattern, int enterPosition) {
+	private GrammarState(GrammarState? parent, GrammarRule? rule, IReadOnlyList<string> outerScopes, IReadOnlyList<string> scopes, string? endPattern, string? whilePattern, bool openedAtLineEnd) {
 		Parent = parent;
 		Rule = rule;
+		OuterScopes = outerScopes;
 		Scopes = scopes;
 		EndPattern = endPattern;
 		WhilePattern = whilePattern;
-		EnterPosition = enterPosition;
+		OpenedAtLineEnd = openedAtLineEnd;
 	}
-
-	public int EnterPosition { get; }
 
 	public GrammarState? Parent { get; }
 
 	public GrammarRule? Rule { get; }
+
+	public IReadOnlyList<string> OuterScopes { get; }
 
 	public IReadOnlyList<string> Scopes { get; }
 
@@ -30,15 +31,26 @@ public sealed class GrammarState
 
 	public string? WhilePattern { get; }
 
-	public GrammarState Push(GrammarRule rule, IReadOnlyList<string> scopes, string? endPattern,
-		string? whilePattern, int enterPosition = -1) =>
-		new(this, rule, scopes, endPattern, whilePattern, enterPosition);
+	public bool OpenedAtLineEnd { get; }
 
-	public GrammarState Pop() => Parent ?? Root;
+	private (long Line, int Position, int Anchor) _entered;
+
+	public GrammarState Push(GrammarRule? rule, IReadOnlyList<string> outerScopes, IReadOnlyList<string> scopes, string? endPattern, string? whilePattern, bool openedAtLineEnd) => new(this, rule, outerScopes, scopes, endPattern, whilePattern, openedAtLineEnd);
+
+	public GrammarState EnteredAt(long line, int position, int anchor) {
+		_entered = (line, position, anchor);
+		return this;
+	}
+
+	public int EnterPosition(long line) => _entered.Line == line ? _entered.Position : -1;
+
+	public int EnterAnchor(long line) => _entered.Line == line ? _entered.Anchor : -1;
+
+	public GrammarState Pop() => Parent ?? Resumed;
 
 	public static bool Same(GrammarState? left, GrammarState? right) {
 		while (!ReferenceEquals(left, right)) {
-			if (left is null || right is null || !ReferenceEquals(left.Rule, right.Rule) || left.EndPattern != right.EndPattern || left.WhilePattern != right.WhilePattern) return false;
+			if (left is null || right is null || !ReferenceEquals(left.Rule, right.Rule) || left.OpenedAtLineEnd != right.OpenedAtLineEnd || left.EndPattern != right.EndPattern || left.WhilePattern != right.WhilePattern) return false;
 			if (!ReferenceEquals(left.Scopes, right.Scopes) && !left.Scopes.SequenceEqual(right.Scopes)) return false;
 
 			left = left.Parent;
@@ -47,8 +59,6 @@ public sealed class GrammarState
 
 		return true;
 	}
-
-	public int Depth => Parent is null ? 0 : Parent.Depth + 1;
 }
 
 public sealed partial class GrammarTokenizer(Grammar grammar)
@@ -57,18 +67,19 @@ public sealed partial class GrammarTokenizer(Grammar grammar)
 
 	public Grammar Grammar { get; } = grammar;
 
-	public Action<string>? Trace { get; set; }
-
-	public GrammarState Tokenize(string line, GrammarState state, List<ScopedToken> into) =>
-		Tokenize(line, state, into, 0, null);
-
 	private readonly record struct CachedMatch(int From, Match? Result);
 
 	private readonly Stack<Dictionary<TieredRegex, CachedMatch>> _cachePool = [];
-	private readonly Stack<HashSet<(GrammarRule, int)>> _exhaustedPool = [];
 
-	private static Match? Search(TieredRegex regex, string line, int position, int anchor, Dictionary<TieredRegex, CachedMatch> cache) {
-		if (regex.AnchorsAtStart && position != anchor) regex = regex.Unanchored;
+	private static long _lines;
+
+	private long _line;
+	private List<ScopedToken> _tokens = [];
+	private int _produced;
+
+	private static Match? Search(TieredRegex regex, string line, int position, int anchor, bool first, Dictionary<TieredRegex, CachedMatch> cache) {
+		if (!first) regex = regex.NotFirstLine;
+		if (position != anchor) regex = regex.Unanchored;
 
 		if (cache.TryGetValue(regex, out CachedMatch cached) && cached.From <= position && (cached.Result is null || cached.Result.Index >= position)) return cached.Result;
 
@@ -80,184 +91,172 @@ public sealed partial class GrammarTokenizer(Grammar grammar)
 		return result;
 	}
 
-	public GrammarState Tokenize(string line, GrammarState state, List<ScopedToken> into, int from,
-		IReadOnlyList<string>? baseScopes) {
-		state = ContinueWhile(line, state);
+	public GrammarState Tokenize(string line, GrammarState state, List<ScopedToken> into) {
+		_line = Interlocked.Increment(ref _lines);
+		_tokens = into;
+		_produced = 0;
 
-		IReadOnlyList<string>?[] map = System.Buffers.ArrayPool<IReadOnlyList<string>?>.Shared.Rent(Math.Max(line.Length, 1));
-		Dictionary<TieredRegex, CachedMatch> cache = _cachePool.Count > 0 ? _cachePool.Pop() : new(ReferenceEqualityComparer.Instance);
-		HashSet<(GrammarRule, int)> exhausted = _exhaustedPool.Count > 0 ? _exhaustedPool.Pop() : [];
+		GrammarState end = Run(line, state, 0, ReferenceEquals(state, GrammarState.Root), continuing: true);
 
-		try {
-			return Tokenize(line, state, into, from, baseScopes, map.AsSpan(0, line.Length), cache, exhausted);
-		}
-		finally {
-			Array.Clear(map, 0, line.Length);
-			System.Buffers.ArrayPool<IReadOnlyList<string>?>.Shared.Return(map);
-			cache.Clear();
-			_cachePool.Push(cache);
-			exhausted.Clear();
-			_exhaustedPool.Push(exhausted);
-		}
+		return ReferenceEquals(end, GrammarState.Root) ? GrammarState.Resumed : end;
 	}
 
-	private GrammarState Tokenize(string line, GrammarState state, List<ScopedToken> into, int from,
-		IReadOnlyList<string>? baseScopes, Span<IReadOnlyList<string>?> map, Dictionary<TieredRegex, CachedMatch> cache, HashSet<(GrammarRule, int)> exhausted) {
-		if (baseScopes is not null) state = state.Push(NoRule, baseScopes, null, null);
+	private void Produce(IReadOnlyList<string> scopes, int end) {
+		if (end <= _produced) return;
 
-		IReadOnlyList<string> outermost = state.Scopes;
+		if (_tokens.Count > 0 && _tokens[^1] is var last && ReferenceEquals(last.Scopes, scopes)) _tokens[^1] = last with { Length = end - last.Start };
+		else _tokens.Add(new ScopedToken(_produced, end - _produced, scopes));
 
-		int position = from;
-		int steps = 0;
+		_produced = end;
+	}
+
+	private GrammarState Run(string line, GrammarState state, int position, bool first, bool continuing) {
+		Dictionary<TieredRegex, CachedMatch> cache = _cachePool.Count > 0 ? _cachePool.Pop() : new(ReferenceEqualityComparer.Instance);
 		int anchor = -1;
-		GrammarState lineStart = state;
 
-		while (position <= line.Length && steps++ < MaxStepsPerLine) {
-			Match? endMatch = state.EndPattern is { } pattern && TieredRegex.For(pattern) is { } endRegex ? Search(endRegex, line, position, anchor, cache) : null;
+		if (continuing) {
+			anchor = state.OpenedAtLineEnd ? 0 : -1;
+			state = ContinueWhile(line, state, state, ref position, ref anchor, ref first, cache);
+		}
 
-			(GrammarRule? rule, Match? match) = Best(line, position, anchor, state, exhausted, cache);
+		for (int steps = 0; steps < MaxStepsPerLine; steps++) {
+			Match? endMatch = state.EndPattern is { } pattern && TieredRegex.For(pattern) is { } endRegex ? Search(endRegex, line, position, anchor, first, cache) : null;
+			(GrammarRule? rule, Match? match, bool priority) = Best(line, position, anchor, first, state, endMatch, cache);
 
-			bool ending = endMatch is not null && (match is null || endMatch.Index <= match.Index);
+			if (match is null) break;
 
-			if (ending) {
-				Trace?.Invoke($"end @{endMatch!.Index}+{endMatch.Length} [{endMatch.Value}]");
+			int start = match.Index;
+			int end = start + match.Length;
+			bool advanced = end > position;
 
-				Paint(map, position, endMatch!.Index - position, state.Scopes);
+			Produce(state.Scopes, start);
 
-				IReadOnlyList<string> closingScopes = state.Rule is null
-					? state.Scopes
-					: state.Parent?.Scopes is { } outer
-						? With(outer, state.Rule.Name, endMatch)
-						: state.Scopes;
+			if (rule is null) {
+				if (state.Rule is { } closing) Captures(line, state, state.OuterScopes, first, match, closing.EndCaptures, closing.EndCaptureRules);
 
-				Paint(map, endMatch!.Index, endMatch.Length, closingScopes);
-
-				if (state.Rule is { } closing) {
-					PaintCaptures(map, line, closingScopes, endMatch!, closing.EndCaptures,
-						closing.EndCaptureRules);
-				}
-
-				int after = endMatch!.Index + endMatch.Length;
-				bool advanced = after > position;
+				Produce(state.OuterScopes, end);
 
 				GrammarState popped = state;
 				state = state.Pop();
-				anchor = -1;
+				anchor = popped.EnterAnchor(_line);
 
-				if (advanced) {
-					position = after;
-					continue;
-				}
-
-				if (popped.EnterPosition == position && EnteredSince(popped, lineStart)) {
-					Trace?.Invoke($"loop guard at {position}");
+				if (!advanced && popped.EnterPosition(_line) == position) {
 					state = popped;
 					break;
 				}
+			}
+			else {
+				IReadOnlyList<string> outer = With(state.Scopes, rule.Name, match);
 
-				continue;
+				if (rule.Match is not null) {
+					Captures(line, state, outer, first, match, rule.Captures, rule.CaptureRules);
+					Produce(outer, end);
+
+					if (!advanced) {
+						state = state.Parent ?? state;
+						break;
+					}
+				}
+				else {
+					GrammarState before = state;
+
+					Captures(line, state, outer, first, match, rule.BeginCaptures, rule.BeginCaptureRules);
+					Produce(outer, end);
+
+					bool whileRule = rule.While is not null;
+					state = state.Push(rule, outer, With(outer, rule.ContentName, match), whileRule ? null : Substitute(rule.End, match), whileRule ? Substitute(rule.While, match) : null, end == line.Length).EnteredAt(_line, position, anchor);
+					anchor = end;
+
+					if (!advanced && IsRepeated(before, rule, position)) {
+						state = before;
+						break;
+					}
+				}
 			}
 
-			if (rule is null || match is null) {
-				Trace?.Invoke($"stop at {position} (no rule, no end)");
-				break;
-			}
+			if (!advanced) continue;
 
-			Paint(map, position, match.Index - position, state.Scopes);
-
-			if (Trace is { } trace) {
-				string source = rule.Match ?? rule.Begin ?? string.Empty;
-
-				trace($"{(rule.MatchRegex is not null ? "match" : "begin")} @{match.Index}+" +
-					$"{match.Length} [{match.Value}] name={rule.Name} " +
-					$"pat={source[..Math.Min(40, source.Length)].Replace('\n', ' ')}");
-			}
-
-			if (rule.MatchRegex is not null) {
-				IReadOnlyList<string> scopes = With(state.Scopes, rule.Name, match);
-
-				Paint(map, match.Index, match.Length, scopes);
-				PaintCaptures(map, line, scopes, match, rule.Captures, rule.CaptureRules);
-
-				position = match.Length > 0 ? match.Index + match.Length : match.Index + 1;
-				continue;
-			}
-
-			IReadOnlyList<string> opened = With(state.Scopes, rule.Name, match);
-
-			Paint(map, match.Index, match.Length, opened);
-			PaintCaptures(map, line, opened, match, rule.BeginCaptures, rule.BeginCaptureRules);
-
-			if (match.Length == 0) exhausted.Add((rule, match.Index));
-
-			state = state.Push(rule, With(opened, rule.ContentName, match),
-				Substitute(rule.End, match), Substitute(rule.While, match), position);
-
-			position = anchor = match.Index + match.Length;
+			position = end;
+			first = false;
 		}
 
-		if (position < line.Length) Paint(map, position, line.Length - position, state.Scopes);
+		Produce(state.Scopes, line.Length);
 
-		Coalesce(map, outermost, into);
+		cache.Clear();
+		_cachePool.Push(cache);
 		return state;
 	}
 
-	private static bool EnteredSince(GrammarState state, GrammarState lineStart) {
-		for (GrammarState? walk = lineStart; walk is not null; walk = walk.Parent) {
-			if (ReferenceEquals(walk, state)) return false;
+	private bool IsRepeated(GrammarState? state, GrammarRule rule, int position) {
+		for (; state is not null && state.EnterPosition(_line) == position; state = state.Parent)
+			if (ReferenceEquals(state.Rule, rule)) return true;
+
+		return false;
+	}
+
+	private GrammarState ContinueWhile(string line, GrammarState state, GrammarState top, ref int position, ref int anchor, ref bool first, Dictionary<TieredRegex, CachedMatch> cache) {
+		if (state.Parent is not { } parent) return top;
+
+		GrammarState continued = ContinueWhile(line, parent, top, ref position, ref anchor, ref first, cache);
+
+		if (!ReferenceEquals(continued, top) || state.WhilePattern is not { } pattern) return continued;
+
+		if (TieredRegex.For(pattern) is not { } regex || Search(regex, line, position, anchor, first, cache) is not { } match) return parent;
+
+		int end = match.Index + match.Length;
+
+		Produce(state.Scopes, match.Index);
+		Captures(line, state, state.Scopes, first, match, state.Rule!.WhileCaptures, state.Rule.WhileCaptureRules);
+		Produce(state.Scopes, end);
+		anchor = end;
+
+		if (end > position) {
+			position = end;
+			first = false;
 		}
 
-		return true;
+		return top;
 	}
 
-	private static readonly GrammarRule NoRule = new();
-
-	private static GrammarState ContinueWhile(string line, GrammarState state) => FailedWhile(line, state) ?? state;
-
-	private static GrammarState? FailedWhile(string line, GrammarState? state) {
-		if (state is null || state.Rule is null) return null;
-
-		if (FailedWhile(line, state.Parent) is { } outer) return outer;
-
-		if (state.WhilePattern is not { } pattern) return null;
-
-		return TieredRegex.For(pattern) is not { } regex || !regex.Use().IsMatch(line) ? state.Pop() : null;
-	}
-
-	private (GrammarRule?, Match?) Best(string line, int position, int anchor, GrammarState state,
-		HashSet<(GrammarRule, int)> exhausted, Dictionary<TieredRegex, CachedMatch> cache) {
+	private (GrammarRule?, Match?, bool) Best(string line, int position, int anchor, bool first, GrammarState state, Match? endMatch, Dictionary<TieredRegex, CachedMatch> cache) {
+		(List<GrammarRule> candidates, int preferred) = Candidates(state.Rule?.Patterns ?? Grammar.Patterns, state.Scopes);
 		GrammarRule? bestRule = null;
 		Match? best = null;
+		bool endLast = state.Rule is { EndPatternLast: true };
+		bool priority = false;
 
-		List<GrammarRule> candidates = Candidates(state.Rule?.Patterns ?? Grammar.Patterns, state.Scopes);
+		for (int i = 0; i < candidates.Count; i++) {
+			if (i == preferred && !endLast && endMatch is not null && (best is null || endMatch.Index < best.Index)) {
+				bestRule = null;
+				best = endMatch;
+				priority = false;
+			}
 
-		foreach (GrammarRule candidate in candidates) {
+			if (best is not null && best.Index == position) return (bestRule, best, priority);
+
+			GrammarRule candidate = candidates[i];
 			TieredRegex? regex = candidate.MatchRegex ?? candidate.BeginRegex;
 
-			if (regex is null) continue;
-
-			if (Search(regex, line, position, anchor, cache) is not { } match || (best is not null && match.Index >= best.Index)) continue;
-
-			if (match.Length == 0 && candidate.Begin is not null &&
-				exhausted.Contains((candidate, match.Index))) continue;
+			if (regex is null || Search(regex, line, position, anchor, first, cache) is not { } match || (best is not null && match.Index >= best.Index)) continue;
 
 			bestRule = candidate;
 			best = match;
-
-			if (match.Index == position) break;
+			priority = i < preferred;
 		}
 
-		return (bestRule, best);
+		if (endMatch is not null && (best is null || endMatch.Index < best.Index || (preferred >= candidates.Count && !endLast && !priority && endMatch.Index == best.Index))) return (null, endMatch, false);
+
+		return (bestRule, best, priority);
 	}
 
 	private IReadOnlyList<string>? _maskScopes;
 	private long _mask;
-	private readonly Dictionary<(IReadOnlyList<GrammarRule>, long), List<GrammarRule>> _injected = [];
+	private readonly Dictionary<(IReadOnlyList<GrammarRule>, long), (List<GrammarRule>, int)> _injected = [];
 
-	private List<GrammarRule> Candidates(IReadOnlyList<GrammarRule> rules, IReadOnlyList<string> scopes) {
+	private (List<GrammarRule> Rules, int Preferred) Candidates(IReadOnlyList<GrammarRule> rules, IReadOnlyList<string> scopes) {
 		IReadOnlyList<(ScopeSelector Selector, GrammarRule Rule)> injections = Grammar.Injections;
 
-		if (injections.Count == 0) return Flatten(rules);
+		if (injections.Count == 0) return (Flatten(rules), 0);
 
 		if (!ReferenceEquals(_maskScopes, scopes)) {
 			long mask = 0;
@@ -270,9 +269,9 @@ public sealed partial class GrammarTokenizer(Grammar grammar)
 			_mask = mask;
 		}
 
-		if (_mask == 0) return Flatten(rules);
+		if (_mask == 0) return (Flatten(rules), 0);
 
-		if (_injected.TryGetValue((rules, _mask), out List<GrammarRule>? cached)) return cached;
+		if (_injected.TryGetValue((rules, _mask), out (List<GrammarRule>, int) cached)) return cached;
 
 		List<GrammarRule> combined = [];
 
@@ -280,14 +279,15 @@ public sealed partial class GrammarTokenizer(Grammar grammar)
 			if ((_mask & (1L << i)) != 0) combined.AddRange(Flatten(injections[i].Rule.Patterns));
 		}
 
+		int preferred = combined.Count;
 		combined.AddRange(Flatten(rules));
 
 		for (int i = 0; i < injections.Count && i < 32; i++) {
 			if ((_mask & (1L << (32 + i))) != 0) combined.AddRange(Flatten(injections[i].Rule.Patterns));
 		}
 
-		_injected[(rules, _mask)] = combined;
-		return combined;
+		_injected[(rules, _mask)] = (combined, preferred);
+		return (combined, preferred);
 	}
 
 	private List<GrammarRule> Flatten(IReadOnlyList<GrammarRule> rules) {
@@ -327,11 +327,17 @@ public sealed partial class GrammarTokenizer(Grammar grammar)
 
 		if (match is not null && name.Contains('$')) {
 			name = Substitution.Replace(name, found => {
-				int group = int.Parse(found.Groups[1].Value);
+				int group = int.Parse(found.Groups[1].ValueSpan);
 
-				return group < match.Groups.Count && match.Groups[group].Success
-					? match.Groups[group].Value
-					: string.Empty;
+				if (group >= match.Groups.Count) return found.Value;
+
+				string value = match.Groups[group].Value.TrimStart('.');
+
+				return found.Groups[2].ValueSpan switch {
+					"downcase" => value.ToLowerInvariant(),
+					"upcase" => value.ToUpperInvariant(),
+					_ => value,
+				};
 			});
 		}
 
@@ -357,65 +363,44 @@ public sealed partial class GrammarTokenizer(Grammar grammar)
 
 	private static readonly Regex Substitution = MyRegex();
 
-	private static void Paint(Span<IReadOnlyList<string>?> map, int start, int length,
-		IReadOnlyList<string> scopes) {
-		int end = Math.Min(start + length, map.Length);
-
-		for (int i = Math.Max(0, start); i < end; i++) map[i] = scopes;
-	}
-
-	private static void Coalesce(Span<IReadOnlyList<string>?> map, IReadOnlyList<string> fallback,
-		List<ScopedToken> into) {
-		int start = 0;
-
-		for (int i = 1; i <= map.Length; i++) {
-			if (i < map.Length && ReferenceEquals(map[i], map[start])) continue;
-
-			into.Add(new ScopedToken(start, i - start, map[start] ?? fallback));
-			start = i;
-		}
-	}
-
-	private void PaintCaptures(Span<IReadOnlyList<string>?> map, string line, IReadOnlyList<string> scopes,
-		Match match, Dictionary<int, string>? captures, Dictionary<int, GrammarRule>? captureRules) {
+	private void Captures(string line, GrammarState state, IReadOnlyList<string> scopes, bool first, Match match, Dictionary<int, string>? captures, Dictionary<int, GrammarRule>? captureRules) {
 		if (captures is null && captureRules is null) return;
 
+		int limit = match.Index + match.Length;
+		int depth = _open.Count;
+
 		for (int group = 0; group < match.Groups.Count; group++) {
-			Group captured = match.Groups[group];
-
-			if (!captured.Success || captured.Length == 0) continue;
-
 			string? name = captures?.GetValueOrDefault(group);
 			GrammarRule? nested = captureRules?.GetValueOrDefault(group);
 
-			if (name is null && nested is null) continue;
+			if (name is null && nested is null || match.Groups[group] is not { Success: true, Length: > 0 } captured) continue;
+			if (captured.Index > limit) break;
 
-			IReadOnlyList<string> captureScopes = With(scopes, name, match);
-			Paint(map, captured.Index, captured.Length, captureScopes);
+			CloseCaptures(depth, captured.Index);
+			Produce(_open.Count > depth ? _open.Peek().Scopes : scopes, captured.Index);
 
-			if (nested is not null) Retokenize(map, line, captured, captureScopes, nested);
-		}
-	}
+			if (nested is not null) {
+				IReadOnlyList<string> outer = With(scopes, name, match);
+				int end = captured.Index + captured.Length;
 
-	private void Retokenize(Span<IReadOnlyList<string>?> map, string line, Group captured,
-		IReadOnlyList<string> scopes, GrammarRule rule) {
-		List<ScopedToken> inner = _innerPool.Count > 0 ? _innerPool.Pop() : [];
-
-		GrammarState state = GrammarState.Root.Push(rule, scopes, null, null);
-
-		Tokenize(line[..(captured.Index + captured.Length)], state, inner, captured.Index, null);
-
-		foreach (ScopedToken token in inner) {
-			if (token.Start >= captured.Index && token.Scopes.Count > scopes.Count) {
-				Paint(map, token.Start, token.Length, token.Scopes);
+				Run(end == line.Length ? line : line[..end], state.Push(nested, outer, With(outer, nested.ContentName, match), null, null, false).EnteredAt(_line, captured.Index, -1), captured.Index, first && captured.Index == 0, continuing: false);
+				continue;
 			}
+
+			_open.Push((With(_open.Count > depth ? _open.Peek().Scopes : scopes, name, match), captured.Index + captured.Length));
 		}
 
-		inner.Clear();
-		_innerPool.Push(inner);
+		CloseCaptures(depth, int.MaxValue);
 	}
 
-	private readonly Stack<List<ScopedToken>> _innerPool = [];
+	private readonly Stack<(IReadOnlyList<string> Scopes, int End)> _open = [];
+
+	private void CloseCaptures(int depth, int position) {
+		while (_open.Count > depth && _open.Peek().End <= position) {
+			(IReadOnlyList<string> scopes, int end) = _open.Pop();
+			Produce(scopes, end);
+		}
+	}
 
 	private static string? Substitute(string? pattern, Match begin) {
 		if (pattern is null || !pattern.Contains('\\')) return pattern;
@@ -440,6 +425,6 @@ public sealed partial class GrammarTokenizer(Grammar grammar)
 		return builder.ToString();
 	}
 
-	[GeneratedRegex(@"\$\{?(\d+)\}?", RegexOptions.CultureInvariant)]
+	[GeneratedRegex(@"\$(?:\{(?=\d+:/(?:down|up)case\}))?(\d+)(?::/(downcase|upcase)\})?", RegexOptions.CultureInvariant)]
 	private static partial Regex MyRegex();
 }
