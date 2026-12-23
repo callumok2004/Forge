@@ -459,7 +459,7 @@
 		"/\\.(now|vercel)ignore/i": {
 			"image": "vercel"
 		},
-		"/\\prettier.config.js/i": {
+		"/prettier.config.js/i": {
 			"image": "prettier"
 		},
 		"/vue.config\\.(js|ts)/i": {
