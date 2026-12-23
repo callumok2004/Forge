@@ -11,7 +11,7 @@ public sealed class TypingAssist(IEditorHost workbench, UiQueue ui)
 		if (workbench.GetActiveFilePath() is not { } path || workbench.GetActiveDocument() is not { } document || workbench.GetActiveView() is not { } view) return;
 
 		LanguageTriggers triggers = features.GetTriggers();
-		bool autoInsert = triggers.AutoInsert.Contains(character);
+		bool autoInsert = triggers.AutoInsert.Contains(character) && (character != '\n' || OnlyIndented(view));
 		bool onType = triggers.OnTypeFormatting.Contains(character);
 
 		if (!autoInsert && !onType) return;
@@ -37,6 +37,12 @@ public sealed class TypingAssist(IEditorHost workbench, UiQueue ui)
 
 			if (edits.Count > 0) ui.Post(() => Apply(document, version, edits, -1));
 		});
+	}
+
+	private static bool OnlyIndented(ITextView view) {
+		TextSnapshot snapshot = view.GetSnapshot();
+		int column = view.GetCaretColumn();
+		return snapshot.GetText(view.GetCaretOffset() - column, column).AsSpan().IndexOfAnyExcept(' ', '\t') < 0;
 	}
 
 	private void Apply(IDocument document, int version, IReadOnlyList<HostTextEdit> edits, int caretInEdit) {
