@@ -28,14 +28,36 @@ source.AppendLine("public static partial class BundledRegexes");
 source.AppendLine("{");
 source.AppendLine("\tprivate const RegexOptions Options = RegexOptions.Multiline | RegexOptions.CultureInvariant;");
 source.AppendLine();
-source.AppendLine("\tpublic static Regex? For(string translated) => translated switch {");
+const int BucketCount = 256;
+const int LongestCompiled = 6000;
 
+List<(string Pattern, int Index)>[] buckets = new List<(string Pattern, int Index)>[BucketCount];
 int index = 0;
 
-foreach (string pattern in translated) source.AppendLine($"\t\t{Literal(pattern)} => P{index++}(),");
+foreach (string pattern in translated) (buckets[Bucket(pattern)] ??= []).Add((pattern, index++));
 
-source.AppendLine("\t\t_ => null,");
-source.AppendLine("\t};");
+source.AppendLine("\tpublic static Regex? For(string translated) {");
+source.AppendLine("\t\tuint hash = 2166136261;");
+source.AppendLine("\t\tforeach (char character in translated) hash = unchecked((hash ^ character) * 16777619);");
+source.AppendLine($"\t\treturn (hash % {BucketCount}) switch {{");
+
+for (int i = 0; i < BucketCount; i++) if (buckets[i] is not null) source.AppendLine($"\t\t\t{i} => Bucket{i}(translated),");
+
+source.AppendLine("\t\t\t_ => null,");
+source.AppendLine("\t\t};");
+source.AppendLine("\t}");
+
+for (int i = 0; i < BucketCount; i++) {
+	if (buckets[i] is not { } bucket) continue;
+
+	source.AppendLine();
+	source.AppendLine($"\tprivate static Regex? Bucket{i}(string translated) => translated switch {{");
+
+	foreach ((string pattern, int id) in bucket) source.AppendLine($"\t\t{Literal(pattern)} => P{id}(),");
+
+	source.AppendLine("\t\t_ => null,");
+	source.AppendLine("\t};");
+}
 
 index = 0;
 
@@ -79,12 +101,22 @@ static void Add(string key, string pattern, SortedSet<string> into) {
 
 	string translated = OnigTranslate.Translate(pattern);
 
+	if (translated.Length > LongestCompiled) return;
+
 	try {
 		_ = new Regex(translated, RegexOptions.Multiline | RegexOptions.CultureInvariant);
 		into.Add(translated);
 	}
 	catch (ArgumentException) {
 	}
+}
+
+static int Bucket(string pattern) {
+	uint hash = 2166136261;
+
+	foreach (char character in pattern) hash = unchecked((hash ^ character) * 16777619);
+
+	return (int)(hash % BucketCount);
 }
 
 static string Literal(string value) => "@\"" + value.Replace("\"", "\"\"") + "\"";
