@@ -35,7 +35,7 @@ public sealed class EditorContent : Panel
 
 		if (InOriginal) return true;
 
-		if (!view.TryAutoClose(character)) view.InsertText([character]);
+		view.Type(character);
 
 		IntelliSense?.Typed(character);
 		Typed?.Invoke();

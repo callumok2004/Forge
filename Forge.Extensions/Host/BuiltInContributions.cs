@@ -19,7 +19,7 @@ public static class BuiltInContributions
 				if (grammar.Language is not { } id || manifest.Languages.FirstOrDefault(language => language.Id == id) is not { } language) continue;
 
 				(string? line, string? blockStart, string? blockEnd) = Comments(language.ConfigurationPath);
-				GrammarIndex.Register(new GrammarEntry(id, language.Aliases.FirstOrDefault() ?? id, grammar.ScopeName, grammar.Path, language.Extensions, language.FileNames, line, blockStart, blockEnd));
+				GrammarIndex.Register(new GrammarEntry(id, language.Aliases.FirstOrDefault() ?? id, grammar.ScopeName, grammar.Path, language.Extensions, language.FileNames, line, blockStart, blockEnd, language.ConfigurationPath));
 			}
 		}
 	}

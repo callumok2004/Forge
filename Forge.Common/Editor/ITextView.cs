@@ -15,6 +15,8 @@ public interface ITextView
 
 	int GetTabWidth();
 
+	bool GetInsertSpaces();
+
 	LineEnding GetLineEnding();
 
 	string GetLanguageName();

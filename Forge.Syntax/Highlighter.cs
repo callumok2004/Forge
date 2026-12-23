@@ -260,38 +260,78 @@ public sealed class Highlighter(LanguageDefinition language)
 
 	private static readonly System.Text.RegularExpressions.Regex StandardTokenScope = new(@"\b(comment|string|regex|meta\.embedded)\b", System.Text.RegularExpressions.RegexOptions.Compiled);
 
-	public bool IsCommentAt(TextSnapshot snapshot, int line, int column) {
+	public bool IsCommentAt(TextSnapshot snapshot, int line, int column) => KindAt(snapshot, line, column) == StandardToken.Comment;
+
+	public StandardToken KindAt(TextSnapshot snapshot, int line, int column) {
+		List<(int Start, int End, StandardToken Kind)> tokens = [];
+		StandardTokens(snapshot, line, tokens);
+		return KindAt(tokens, column);
+	}
+
+	public StandardToken KindIfInserting(TextSnapshot snapshot, int line, int column, char character) {
+		TextSpan span = snapshot.GetLineSpan(line);
+		List<(int Start, int End, StandardToken Kind)> tokens = [];
+		StandardTokens(snapshot, line, snapshot.GetText(span).Insert(column, character.ToString()), tokens);
+		return KindAt(tokens, column);
+	}
+
+	public void StandardTokens(TextSnapshot snapshot, int line, List<(int Start, int End, StandardToken Kind)> into) => StandardTokens(snapshot, line, snapshot.GetText(snapshot.GetLineSpan(line)), into);
+
+	private void StandardTokens(TextSnapshot snapshot, int line, string text, List<(int Start, int End, StandardToken Kind)> into) {
+		into.Clear();
+
 		if (GrammarFor() is not { } tokenizer) {
-			foreach (Token token in TokenizeLine(snapshot, line)) {
-				if (column >= token.Start && column < token.End) return token.Kind is TokenKind.Comment or TokenKind.DocComment;
+			if (!IsEnabled) return;
+
+			EnsureStates(snapshot, line);
+			List<Token> plain = [];
+			CodeTokenizer.Tokenize(text, line < _validUpTo ? _startStates[line] : LineState.Normal, Language, plain);
+
+			foreach (Token token in plain) {
+				StandardToken kind = token.Kind switch {
+					TokenKind.Comment or TokenKind.DocComment => StandardToken.Comment,
+					TokenKind.String or TokenKind.StringEscape => StandardToken.String,
+					_ => StandardToken.Other,
+				};
+
+				into.Add((token.Start, token.End, kind));
 			}
 
-			return false;
+			return;
 		}
 
 		EnsureGrammarStates(snapshot, tokenizer, line);
-
-		TextSpan span = snapshot.GetLineSpan(line);
-		TextMate.GrammarState start = StartOf(line);
 		List<TextMate.ScopedToken> scoped = [];
-
-		tokenizer.Tokenize(GrammarLine(snapshot, span), start, scoped);
+		tokenizer.Tokenize(text + '\n', StartOf(line), scoped);
 
 		foreach (TextMate.ScopedToken token in scoped) {
-			if (column < token.Start || column >= token.Start + token.Length) continue;
+			int end = Math.Min(token.Start + token.Length, text.Length);
+			if (end > token.Start) into.Add((token.Start, end, KindOf(token.Scopes)));
+		}
+	}
 
-			string? kind = null;
+	private static StandardToken KindAt(List<(int Start, int End, StandardToken Kind)> tokens, int column) {
+		foreach ((int start, int end, StandardToken kind) in tokens)
+			if (column >= start && column < end) return kind;
 
-			foreach (string scope in token.Scopes) {
-				System.Text.RegularExpressions.Match match = StandardTokenScope.Match(scope);
+		return StandardToken.Other;
+	}
 
-				if (match.Success) kind = match.Groups[1].Value;
-			}
+	private static StandardToken KindOf(IReadOnlyList<string> scopes) {
+		for (int i = scopes.Count - 1; i >= 0; i--) {
+			System.Text.RegularExpressions.Match match = StandardTokenScope.Match(scopes[i]);
 
-			return kind == "comment";
+			if (!match.Success) continue;
+
+			return match.ValueSpan switch {
+				"comment" => StandardToken.Comment,
+				"string" => StandardToken.String,
+				"regex" => StandardToken.Regex,
+				_ => StandardToken.Other,
+			};
 		}
 
-		return false;
+		return StandardToken.Other;
 	}
 
 	private string GrammarLine(TextSnapshot snapshot, TextSpan span) {

@@ -9,7 +9,8 @@
 			".cmd"
 		],
 		"filenames": [],
-		"lineComment": "@REM"
+		"lineComment": "@REM",
+		"configuration": "bat.language-configuration.json"
 	},
 	{
 		"id": "bibtex",
@@ -30,7 +31,8 @@
 			".c",
 			".i"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "c.language-configuration.json"
 	},
 	{
 		"id": "clojure",
@@ -46,7 +48,8 @@
 			".edn"
 		],
 		"filenames": [],
-		"lineComment": ";;"
+		"lineComment": ";;",
+		"configuration": "clojure.language-configuration.json"
 	},
 	{
 		"id": "coffeescript",
@@ -61,7 +64,8 @@
 		"filenames": [],
 		"lineComment": "#",
 		"blockCommentStart": "###",
-		"blockCommentEnd": "###"
+		"blockCommentEnd": "###",
+		"configuration": "coffeescript.language-configuration.json"
 	},
 	{
 		"id": "cpp",
@@ -92,7 +96,8 @@
 			".hpp.in",
 			".h.in"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "c.language-configuration.json"
 	},
 	{
 		"id": "csharp",
@@ -104,7 +109,8 @@
 			".csx",
 			".cake"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "csharp.language-configuration.json"
 	},
 	{
 		"id": "css",
@@ -114,7 +120,8 @@
 		"extensions": [
 			".css"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "css.language-configuration.json"
 	},
 	{
 		"id": "cuda-cpp",
@@ -125,7 +132,8 @@
 			".cu",
 			".cuh"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "c.language-configuration.json"
 	},
 	{
 		"id": "dart",
@@ -135,7 +143,8 @@
 		"extensions": [
 			".dart"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "dart.language-configuration.json"
 	},
 	{
 		"id": "diff",
@@ -150,7 +159,8 @@
 		"filenames": [],
 		"lineComment": "#",
 		"blockCommentStart": "#",
-		"blockCommentEnd": " "
+		"blockCommentEnd": " ",
+		"configuration": "diff.language-configuration.json"
 	},
 	{
 		"id": "dockercompose",
@@ -159,7 +169,8 @@
 		"file": "dockercompose.tmLanguage.json",
 		"extensions": [],
 		"filenames": [],
-		"lineComment": "#"
+		"lineComment": "#",
+		"configuration": "dockercompose.language-configuration.json"
 	},
 	{
 		"id": "dockerfile",
@@ -174,7 +185,8 @@
 			"Dockerfile",
 			"Containerfile"
 		],
-		"lineComment": "#"
+		"lineComment": "#",
+		"configuration": "dockerfile.language-configuration.json"
 	},
 	{
 		"id": "dotenv",
@@ -189,7 +201,8 @@
 			".flaskenv",
 			"user-dirs.dirs"
 		],
-		"lineComment": "#"
+		"lineComment": "#",
+		"configuration": "dotenv.language-configuration.json"
 	},
 	{
 		"id": "fsharp",
@@ -202,7 +215,8 @@
 			".fsx",
 			".fsscript"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "fsharp.language-configuration.json"
 	},
 	{
 		"id": "git-commit",
@@ -216,7 +230,8 @@
 		],
 		"lineComment": "#",
 		"blockCommentStart": "#",
-		"blockCommentEnd": " "
+		"blockCommentEnd": " ",
+		"configuration": "git-commit.language-configuration.json"
 	},
 	{
 		"id": "git-rebase",
@@ -229,7 +244,8 @@
 		],
 		"lineComment": "#",
 		"blockCommentStart": "#",
-		"blockCommentEnd": " "
+		"blockCommentEnd": " ",
+		"configuration": "git-rebase.language-configuration.json"
 	},
 	{
 		"id": "go",
@@ -239,7 +255,8 @@
 		"extensions": [
 			".go"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "go.language-configuration.json"
 	},
 	{
 		"id": "groovy",
@@ -255,7 +272,8 @@
 		],
 		"filenames": [
 			"Jenkinsfile"
-		]
+		],
+		"configuration": "groovy.language-configuration.json"
 	},
 	{
 		"id": "handlebars",
@@ -269,7 +287,8 @@
 		],
 		"filenames": [],
 		"blockCommentStart": "{{!--",
-		"blockCommentEnd": "--}}"
+		"blockCommentEnd": "--}}",
+		"configuration": "handlebars.language-configuration.json"
 	},
 	{
 		"id": "hlsl",
@@ -286,7 +305,8 @@
 			".cginc",
 			".compute"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "hlsl.language-configuration.json"
 	},
 	{
 		"id": "html",
@@ -310,7 +330,8 @@
 		],
 		"filenames": [],
 		"blockCommentStart": "<!--",
-		"blockCommentEnd": "-->"
+		"blockCommentEnd": "-->",
+		"configuration": "html.language-configuration.json"
 	},
 	{
 		"id": "ignore",
@@ -323,7 +344,8 @@
 			".git-blame-ignore-revs"
 		],
 		"filenames": [],
-		"lineComment": "#"
+		"lineComment": "#",
+		"configuration": "ignore.language-configuration.json"
 	},
 	{
 		"id": "ini",
@@ -336,7 +358,8 @@
 		"filenames": [],
 		"lineComment": ";",
 		"blockCommentStart": ";",
-		"blockCommentEnd": " "
+		"blockCommentEnd": " ",
+		"configuration": "ini.language-configuration.json"
 	},
 	{
 		"id": "jade",
@@ -347,7 +370,8 @@
 			".pug",
 			".jade"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "jade.language-configuration.json"
 	},
 	{
 		"id": "java",
@@ -358,7 +382,8 @@
 			".java",
 			".jav"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "java.language-configuration.json"
 	},
 	{
 		"id": "javascript",
@@ -374,7 +399,8 @@
 		],
 		"filenames": [
 			"jakefile"
-		]
+		],
+		"configuration": "javascript.language-configuration.json"
 	},
 	{
 		"id": "javascriptreact",
@@ -384,7 +410,8 @@
 		"extensions": [
 			".jsx"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "javascript.language-configuration.json"
 	},
 	{
 		"id": "json",
@@ -409,7 +436,8 @@
 		"filenames": [
 			"composer.lock",
 			".watchmanconfig"
-		]
+		],
+		"configuration": "json.language-configuration.json"
 	},
 	{
 		"id": "jsonc",
@@ -433,7 +461,8 @@
 			".babelrc.json",
 			".ember-cli",
 			"typedoc.json"
-		]
+		],
+		"configuration": "json.language-configuration.json"
 	},
 	{
 		"id": "jsonl",
@@ -444,7 +473,8 @@
 			".jsonl",
 			".ndjson"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "json.language-configuration.json"
 	},
 	{
 		"id": "julia",
@@ -457,7 +487,8 @@
 		"filenames": [],
 		"lineComment": "#",
 		"blockCommentStart": "#=",
-		"blockCommentEnd": "=#"
+		"blockCommentEnd": "=#",
+		"configuration": "julia.language-configuration.json"
 	},
 	{
 		"id": "latex",
@@ -480,7 +511,8 @@
 		"extensions": [
 			".less"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "less.language-configuration.json"
 	},
 	{
 		"id": "log",
@@ -504,7 +536,8 @@
 		"filenames": [],
 		"lineComment": "--",
 		"blockCommentStart": "--[[",
-		"blockCommentEnd": "]]"
+		"blockCommentEnd": "]]",
+		"configuration": "lua.language-configuration.json"
 	},
 	{
 		"id": "makefile",
@@ -520,7 +553,8 @@
 			"makefile",
 			"GNUmakefile",
 			"OCamlMakefile"
-		]
+		],
+		"configuration": "makefile.language-configuration.json"
 	},
 	{
 		"id": "markdown",
@@ -544,7 +578,8 @@
 		],
 		"filenames": [],
 		"blockCommentStart": "<!--",
-		"blockCommentEnd": "-->"
+		"blockCommentEnd": "-->",
+		"configuration": "markdown.language-configuration.json"
 	},
 	{
 		"id": "objective-c",
@@ -554,7 +589,8 @@
 		"extensions": [
 			".m"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "objective-c.language-configuration.json"
 	},
 	{
 		"id": "objective-cpp",
@@ -564,7 +600,8 @@
 		"extensions": [
 			".mm"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "objective-c.language-configuration.json"
 	},
 	{
 		"id": "perl",
@@ -580,7 +617,8 @@
 			".psgi"
 		],
 		"filenames": [],
-		"lineComment": "#"
+		"lineComment": "#",
+		"configuration": "perl.language-configuration.json"
 	},
 	{
 		"id": "php",
@@ -597,7 +635,8 @@
 		"filenames": [],
 		"lineComment": "//",
 		"blockCommentStart": "/*",
-		"blockCommentEnd": "*/"
+		"blockCommentEnd": "*/",
+		"configuration": "php.language-configuration.json"
 	},
 	{
 		"id": "powershell",
@@ -614,7 +653,8 @@
 		"filenames": [],
 		"lineComment": "#",
 		"blockCommentStart": "<#",
-		"blockCommentEnd": "#>"
+		"blockCommentEnd": "#>",
+		"configuration": "powershell.language-configuration.json"
 	},
 	{
 		"id": "properties",
@@ -637,7 +677,8 @@
 		],
 		"lineComment": "#",
 		"blockCommentStart": "#",
-		"blockCommentEnd": " "
+		"blockCommentEnd": " ",
+		"configuration": "properties.language-configuration.json"
 	},
 	{
 		"id": "python",
@@ -661,7 +702,8 @@
 		],
 		"lineComment": "#",
 		"blockCommentStart": "\"\"\"",
-		"blockCommentEnd": "\"\"\""
+		"blockCommentEnd": "\"\"\"",
+		"configuration": "python.language-configuration.json"
 	},
 	{
 		"id": "r",
@@ -675,7 +717,8 @@
 			".rt"
 		],
 		"filenames": [],
-		"lineComment": "#"
+		"lineComment": "#",
+		"configuration": "r.language-configuration.json"
 	},
 	{
 		"id": "raku",
@@ -693,7 +736,8 @@
 			".pm6"
 		],
 		"filenames": [],
-		"lineComment": "#"
+		"lineComment": "#",
+		"configuration": "raku.language-configuration.json"
 	},
 	{
 		"id": "razor",
@@ -706,7 +750,8 @@
 		],
 		"filenames": [],
 		"blockCommentStart": "<!--",
-		"blockCommentEnd": "-->"
+		"blockCommentEnd": "-->",
+		"configuration": "razor.language-configuration.json"
 	},
 	{
 		"id": "restructuredtext",
@@ -717,7 +762,8 @@
 			".rst"
 		],
 		"filenames": [],
-		"lineComment": ".."
+		"lineComment": "..",
+		"configuration": "restructuredtext.language-configuration.json"
 	},
 	{
 		"id": "ruby",
@@ -762,7 +808,8 @@
 		],
 		"lineComment": "#",
 		"blockCommentStart": "=begin",
-		"blockCommentEnd": "=end"
+		"blockCommentEnd": "=end",
+		"configuration": "ruby.language-configuration.json"
 	},
 	{
 		"id": "rust",
@@ -772,7 +819,8 @@
 		"extensions": [
 			".rs"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "rust.language-configuration.json"
 	},
 	{
 		"id": "scss",
@@ -782,7 +830,8 @@
 		"extensions": [
 			".scss"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "scss.language-configuration.json"
 	},
 	{
 		"id": "shaderlab",
@@ -792,7 +841,8 @@
 		"extensions": [
 			".shader"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "shaderlab.language-configuration.json"
 	},
 	{
 		"id": "shellscript",
@@ -842,7 +892,8 @@
 			"bashrc_Apple_Terminal",
 			"zshrc_Apple_Terminal"
 		],
-		"lineComment": "#"
+		"lineComment": "#",
+		"configuration": "shellscript.language-configuration.json"
 	},
 	{
 		"id": "sql",
@@ -854,7 +905,8 @@
 			".dsql"
 		],
 		"filenames": [],
-		"lineComment": "--"
+		"lineComment": "--",
+		"configuration": "sql.language-configuration.json"
 	},
 	{
 		"id": "swift",
@@ -864,7 +916,8 @@
 		"extensions": [
 			".swift"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "swift.language-configuration.json"
 	},
 	{
 		"id": "tex",
@@ -890,7 +943,8 @@
 			".cts",
 			".mts"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "typescript.language-configuration.json"
 	},
 	{
 		"id": "typescriptreact",
@@ -900,7 +954,8 @@
 		"extensions": [
 			".tsx"
 		],
-		"filenames": []
+		"filenames": [],
+		"configuration": "typescript.language-configuration.json"
 	},
 	{
 		"id": "vb",
@@ -915,7 +970,8 @@
 			".vba"
 		],
 		"filenames": [],
-		"lineComment": "'"
+		"lineComment": "'",
+		"configuration": "vb.language-configuration.json"
 	},
 	{
 		"id": "xml",
@@ -989,7 +1045,8 @@
 		],
 		"filenames": [],
 		"blockCommentStart": "<!--",
-		"blockCommentEnd": "-->"
+		"blockCommentEnd": "-->",
+		"configuration": "xml.language-configuration.json"
 	},
 	{
 		"id": "xsl",
@@ -1002,7 +1059,8 @@
 		],
 		"filenames": [],
 		"blockCommentStart": "<!--",
-		"blockCommentEnd": "-->"
+		"blockCommentEnd": "-->",
+		"configuration": "xsl.language-configuration.json"
 	},
 	{
 		"id": "yaml",
@@ -1021,7 +1079,8 @@
 			".winget"
 		],
 		"filenames": [],
-		"lineComment": "#"
+		"lineComment": "#",
+		"configuration": "dockercompose.language-configuration.json"
 	},
 	{
 		"id": "php-source",

@@ -25,6 +25,8 @@ public sealed class TypingAssist(IEditorHost workbench, UiQueue ui)
 		_ = Task.Run(async () => {
 			if (autoInsert && await features.AutoInsertAsync(path, line, column, character).ConfigureAwait(false) is { } insert) {
 				(string text, int caret) = insert.IsSnippet ? Snippet.Expand(insert.Edit.NewText) : (insert.Edit.NewText, -1);
+				if (caret > 0) caret = document.GetBuffer().LineEnding.Normalize(text[..caret]).Length;
+
 				ui.Post(() => Apply(document, version, [insert.Edit with { NewText = text }], caret));
 				return;
 			}

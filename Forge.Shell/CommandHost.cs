@@ -52,6 +52,8 @@ public sealed class CommandHost(Workbench workbench, Action refresh) : ICommandH
 
 	public string? GetDocumentText(string path) => workbench.FindDocument(PathKey.Normalize(path))?.Buffer.GetText();
 
+	public (int TabSize, bool InsertSpaces)? GetIndentation(string path) => workbench.FindDocument(PathKey.Normalize(path)) is { } document && workbench.ViewsOf(document).FirstOrDefault() is { } view ? (view.TabWidth, view.InsertSpaces) : null;
+
 	public Task<bool> ApplyWorkspaceEditAsync(WorkspaceEdit edit) {
 		TaskCompletionSource<bool> applied = new(TaskCreationOptions.RunContinuationsAsynchronously);
 

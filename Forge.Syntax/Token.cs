@@ -23,6 +23,14 @@ public enum TokenKind : byte
 	Invalid,
 }
 
+public enum StandardToken : byte
+{
+	Other,
+	Comment,
+	String,
+	Regex,
+}
+
 public readonly struct Token(int start, int length, TokenKind kind)
 {
 	public readonly int Start = start;

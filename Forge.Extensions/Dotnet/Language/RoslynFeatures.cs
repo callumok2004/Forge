@@ -186,9 +186,17 @@ public sealed class RoslynFeatures(RoslynLanguageClient server, DotnetSettings s
 
 	public bool FormatsRanges => true;
 
-	public async Task<IReadOnlyList<HostTextEdit>> FormatDocumentAsync(string path) => Host(path, await server.Formatting.DocumentAsync(path, settings.TabSize, settings.InsertSpaces).ConfigureAwait(false));
+	private (int TabSize, bool InsertSpaces) Indentation(string path) => host.GetIndentation(path) ?? (settings.TabSize, settings.InsertSpaces);
 
-	public async Task<IReadOnlyList<HostTextEdit>> FormatRangeAsync(string path, int startLine, int startColumn, int endLine, int endColumn) => Host(path, await server.Formatting.RangeAsync(path, startLine, startColumn, endLine, endColumn, settings.TabSize, settings.InsertSpaces).ConfigureAwait(false));
+	public async Task<IReadOnlyList<HostTextEdit>> FormatDocumentAsync(string path) {
+		(int tabSize, bool spaces) = Indentation(path);
+		return Host(path, await server.Formatting.DocumentAsync(path, tabSize, spaces).ConfigureAwait(false));
+	}
+
+	public async Task<IReadOnlyList<HostTextEdit>> FormatRangeAsync(string path, int startLine, int startColumn, int endLine, int endColumn) {
+		(int tabSize, bool spaces) = Indentation(path);
+		return Host(path, await server.Formatting.RangeAsync(path, startLine, startColumn, endLine, endColumn, tabSize, spaces).ConfigureAwait(false));
+	}
 
 	private IReadOnlyList<HostTextEdit> Host(string path, IReadOnlyList<ServerTextEdit> edits) {
 		if (edits.Count > 0 && settings.PreserveCommentIndentation && host.GetDocumentText(path) is { } text) edits = CommentIndentFilter.Apply(text, edits);
@@ -197,13 +205,16 @@ public sealed class RoslynFeatures(RoslynLanguageClient server, DotnetSettings s
 	}
 
 	public async Task<IReadOnlyList<HostTextEdit>> OnTypeFormattingAsync(string path, int line, int column, char character) {
-		IReadOnlyList<ServerTextEdit> edits = await server.Typing.OnTypeFormattingAsync(path, line, column, character, settings.TabSize, settings.InsertSpaces).ConfigureAwait(false);
+		(int tabSize, bool spaces) = Indentation(path);
+		IReadOnlyList<ServerTextEdit> edits = await server.Typing.OnTypeFormattingAsync(path, line, column, character, tabSize, spaces).ConfigureAwait(false);
 
 		return [.. edits.Select(static edit => new HostTextEdit(edit.StartLine, edit.StartColumn, edit.EndLine, edit.EndColumn, edit.NewText))];
 	}
 
 	public async Task<AutoInsertEdit?> AutoInsertAsync(string path, int line, int column, char character) {
-		if (await server.Typing.AutoInsertAsync(path, line, column, character, settings.TabSize, settings.InsertSpaces).ConfigureAwait(false) is not { } insert) return null;
+		(int tabSize, bool spaces) = Indentation(path);
+
+		if (await server.Typing.AutoInsertAsync(path, line, column, character, tabSize, spaces).ConfigureAwait(false) is not { } insert) return null;
 
 		ServerTextEdit edit = insert.Edit;
 

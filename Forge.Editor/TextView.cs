@@ -20,6 +20,7 @@ public sealed partial class TextView : ITextView
 		Snapshot = buffer.CreateSnapshot();
 		buffer.CursorState = CurrentSelection;
 		buffer.Changed += OnBufferChanged;
+		DetectIndentation();
 	}
 
 	public enum ZoneKind : byte
@@ -600,6 +601,8 @@ public sealed partial class TextView : ITextView
 
 	public int GetTabWidth() => TabWidth;
 
+	public bool GetInsertSpaces() => InsertSpaces;
+
 	public LineEnding GetLineEnding() => Buffer.LineEnding;
 
 	public string GetLanguageName() => Highlighter.Language.Name;
@@ -652,6 +655,8 @@ public sealed partial class TextView : ITextView
 	public float ScrollX { get; private set; }
 
 	public int TabWidth { get; set; } = 4;
+
+	public bool InsertSpaces { get; set; }
 
 	public bool CaretVisible { get; set; } = true;
 
@@ -741,6 +746,7 @@ public sealed partial class TextView : ITextView
 
 		_lensRows.Clear();
 		Snapshot = buffer.CreateSnapshot();
+		DetectIndentation();
 		Highlighter.InvalidateFrom(0);
 		ScrollY = 0;
 		ScrollX = 0;
@@ -844,23 +850,6 @@ public sealed partial class TextView : ITextView
 
 	public void MoveToDocumentEnd(bool extend) => MoveTo(Snapshot.Length, extend);
 
-	public void MoveWord(int direction, bool extend) {
-		int offset = CaretOffset;
-
-		if (direction > 0) {
-			while (offset < Snapshot.Length && !IsWordCharacter(Snapshot[offset])) offset++;
-
-			while (offset < Snapshot.Length && IsWordCharacter(Snapshot[offset])) offset++;
-		}
-		else {
-			while (offset > 0 && !IsWordCharacter(Snapshot[offset - 1])) offset--;
-
-			while (offset > 0 && IsWordCharacter(Snapshot[offset - 1])) offset--;
-		}
-
-		MoveTo(SkipHidden(offset, direction), extend);
-	}
-
 	public void SelectWordAt(int offset) {
 		offset = Math.Clamp(offset, 0, Snapshot.Length);
 
@@ -894,249 +883,9 @@ public sealed partial class TextView : ITextView
 		_desiredColumn = -1;
 	}
 
-	private static bool IsWordCharacter(char c) => char.IsLetterOrDigit(c) || c == '_';
-
 	#endregion
 
 	#region Editing
-
-	public void InsertText(ReadOnlySpan<char> text) => InsertText(text.Length > 1 && text.ContainsAny('\r', '\n') ? Buffer.LineEnding.Normalize(text.ToString()) : text, text.Length == 1 && !HasSelection ? Buffer.TypingKindFor(text[0]) : TextBuffer.EditKind.Other);
-
-	private void InsertText(ReadOnlySpan<char> text, TextBuffer.EditKind kind) {
-		if (text.IsEmpty) return;
-
-		bool tracks = !HasSelection && !text.Contains('\n');
-		if (!tracks) _autoClosed.Clear();
-
-		Buffer.SetEditKind(kind);
-
-		Buffer.BeginEdit();
-		int at = DeleteSelectionCore();
-		Buffer.Insert(at, text);
-		Buffer.EndEdit();
-
-		if (tracks) ShiftAutoClosed(at, text.Length);
-
-		SyncSnapshot(at);
-		MoveTo(at + text.Length, extend: false);
-	}
-
-	public void InsertNewLine() {
-		Buffer.PushStackElement();
-
-		if (HasSelection) DeleteSelection();
-
-		TextSpan span = Snapshot.GetLineSpan(CaretLine);
-
-		string before = Buffer.GetText(span.Start, CaretOffset - span.Start);
-		string after = Buffer.GetText(CaretOffset, span.End - CaretOffset);
-		string newline = Buffer.LineEnding.ToSpan().ToString();
-
-		string indent = before[..(before.Length - before.TrimStart(' ', '\t').Length)];
-		string trimmed = before.TrimEnd();
-
-		if (trimmed.TrimStart().StartsWith("///", StringComparison.Ordinal)) {
-			InsertText(newline + indent + "/// ", TextBuffer.EditKind.TypingOther);
-			return;
-		}
-
-		if ((trimmed.TrimStart().StartsWith("//", StringComparison.Ordinal) ||
-				trimmed.Contains(" // ", StringComparison.Ordinal)) &&
-			after.Trim().Length > 0) {
-			InsertText(newline + indent + "// ", TextBuffer.EditKind.TypingOther);
-			return;
-		}
-
-		bool opens = trimmed.Length > 0 && trimmed[^1] is '{' or '[' or '(';
-		bool closesNext = after.TrimStart() is { Length: > 0 } rest && rest[0] is '}' or ']' or ')';
-
-		if (opens && closesNext) {
-			string inner = indent + IndentUnit(indent);
-
-			InsertText(newline + inner + newline + indent, TextBuffer.EditKind.TypingOther);
-			MoveTo(CaretOffset - newline.Length - indent.Length, extend: false);
-			return;
-		}
-
-		InsertText(newline + indent + (opens ? IndentUnit(indent) : string.Empty), TextBuffer.EditKind.TypingOther);
-	}
-
-	private string IndentUnit(string indent) =>
-		indent.Length > 0 && indent[^1] == ' ' ? new string(' ', TabWidth) : "\t";
-
-	public void InsertTab() => InsertText("\t");
-
-	#region Auto-closing pairs
-
-	private static readonly (char Open, char Close)[] AutoClosingPairs =
-		[('{', '}'), ('[', ']'), ('(', ')'), ('\'', '\''), ('"', '"')];
-
-	private const string AutoCloseBeforeBrackets = "'\"`;:.,=}])> \n\t";
-
-	private const string AutoCloseBeforeQuotes = ";:.,=}])> \n\t";
-
-	private readonly List<(int Open, int Close)> _autoClosed = [];
-
-	private void ShiftAutoClosed(int at, int delta) {
-		int removedEnd = at - delta;
-
-		for (int i = _autoClosed.Count - 1; i >= 0; i--) {
-			(int open, int close) = _autoClosed[i];
-
-			if (delta < 0 && (open >= at && open < removedEnd || close >= at && close < removedEnd)) {
-				_autoClosed.RemoveAt(i);
-				continue;
-			}
-
-			int shift = delta < 0 ? removedEnd : at;
-			_autoClosed[i] = (open >= shift ? open + delta : open, close >= shift ? close + delta : close);
-		}
-	}
-
-	private int AutoClosedAt(int close, char character) {
-		for (int i = 0; i < _autoClosed.Count; i++) {
-			(int open, int end) = _autoClosed[i];
-
-			if (end != close || close >= Snapshot.Length || Snapshot[close] != character || open >= close || CaretOffset <= open) continue;
-
-			char opener = Snapshot[open];
-			if (Array.Exists(AutoClosingPairs, p => p.Open == opener && p.Close == character)) return i;
-		}
-
-		return -1;
-	}
-
-	private void PruneAutoClosed() => _autoClosed.RemoveAll(e => CaretOffset <= e.Open || CaretOffset > e.Close || e.Close >= Snapshot.Length);
-
-	public bool TryAutoClose(char character) {
-		if (HasSelection && Array.FindIndex(AutoClosingPairs, p => p.Open == character) is >= 0 and int surround) {
-			TextSpan selection = Selection;
-			string text = Buffer.GetText(selection);
-
-			Buffer.SetEditKind(TextBuffer.EditKind.Other);
-			Buffer.BeginEdit();
-			Buffer.Replace(selection.Start, selection.Length,
-				character + text + AutoClosingPairs[surround].Close);
-
-			Buffer.EndEdit();
-			SyncSnapshot(selection.Start);
-
-			SelectionAnchor = selection.Start + 1;
-			CaretOffset = selection.Start + 1 + text.Length;
-			_desiredColumn = -1;
-
-			return true;
-		}
-
-		if (HasSelection) return false;
-
-		char afterCaret = CaretOffset < Snapshot.Length ? Snapshot[CaretOffset] : '\0';
-
-		if (afterCaret == character && AutoClosedAt(CaretOffset, character) is >= 0 and int tracked) {
-			bool escaped = character is '\'' or '"' && CaretOffset > 0 && Snapshot[CaretOffset - 1] == '\\';
-
-			if (!escaped) {
-				_autoClosed.RemoveAt(tracked);
-				MoveTo(CaretOffset + 1, extend: false);
-				return true;
-			}
-		}
-
-		int pair = Array.FindIndex(AutoClosingPairs, p => p.Open == character);
-
-		if (pair < 0) return false;
-
-		char close = AutoClosingPairs[pair].Close;
-		bool isQuote = character is '\'' or '"';
-
-		if (afterCaret != '\0') {
-			string allowed = isQuote ? AutoCloseBeforeQuotes : AutoCloseBeforeBrackets;
-
-			bool beforeClosingBrace = Array.Exists(AutoClosingPairs, p => p.Close == afterCaret) &&
-				!Array.Exists(AutoClosingPairs, p => p.Open == afterCaret);
-
-			if (!beforeClosingBrace && allowed.IndexOf(afterCaret) < 0) return false;
-		}
-
-		if (isQuote && CaretOffset > 0 && IsWordCharacter(Snapshot[CaretOffset - 1])) return false;
-
-		int at = CaretOffset;
-
-		Buffer.PushStackElement();
-		Buffer.SetEditKind(TextBuffer.EditKind.TypingOther);
-		Buffer.BeginEdit();
-		Buffer.Insert(at, [character, close]);
-		Buffer.EndEdit();
-
-		ShiftAutoClosed(at, 2);
-		SyncSnapshot(at);
-		MoveTo(at + 1, extend: false);
-
-		_autoClosed.Add((at, at + 1));
-
-		return true;
-	}
-
-	public void ForgetAutoClosed() => _autoClosed.Clear();
-
-	#endregion
-
-	public void Backspace() {
-		if (DeleteSelectedMatches()) return;
-
-		if (HasSelection) {
-			DeleteSelection();
-			return;
-		}
-
-		if (CaretOffset == 0) return;
-
-		Buffer.SetEditKind(TextBuffer.EditKind.DeletingLeft);
-
-		if (CaretOffset < Snapshot.Length && AutoClosedAt(CaretOffset, Snapshot[CaretOffset]) is >= 0 and int tracked && _autoClosed[tracked].Open == CaretOffset - 1) {
-			int pairStart = CaretOffset - 1;
-
-			Buffer.BeginEdit();
-			Buffer.Delete(pairStart, 2);
-			Buffer.EndEdit();
-
-			ShiftAutoClosed(pairStart, -2);
-			SyncSnapshot(pairStart);
-			MoveTo(pairStart, extend: false);
-			return;
-		}
-
-		int start = CaretOffset - 1;
-		if (start > 0 && Snapshot[start] == '\n' && Snapshot[start - 1] == '\r') start--;
-		else if (start > 0 && char.IsLowSurrogate(Snapshot[start]) && char.IsHighSurrogate(Snapshot[start - 1])) start--;
-
-		ShiftAutoClosed(start, start - CaretOffset);
-		Buffer.Delete(start, CaretOffset - start);
-		SyncSnapshot(start);
-		MoveTo(start, extend: false);
-	}
-
-	public void DeleteForward() {
-		if (DeleteSelectedMatches()) return;
-
-		if (HasSelection) {
-			DeleteSelection();
-			return;
-		}
-
-		if (CaretOffset >= Snapshot.Length) return;
-
-		Buffer.SetEditKind(TextBuffer.EditKind.DeletingRight);
-
-		int end = CaretOffset + 1;
-		if (Snapshot[CaretOffset] == '\r' && end < Snapshot.Length && Snapshot[end] == '\n') end++;
-		else if (char.IsHighSurrogate(Snapshot[CaretOffset]) && end < Snapshot.Length && char.IsLowSurrogate(Snapshot[end])) end++;
-
-		ShiftAutoClosed(CaretOffset, CaretOffset - end);
-		Buffer.Delete(CaretOffset, end - CaretOffset);
-		SyncSnapshot(CaretOffset);
-		MoveTo(CaretOffset, extend: false);
-	}
 
 	public void DeleteSelection() {
 		if (!HasSelection) return;
@@ -1152,46 +901,6 @@ public sealed partial class TextView : ITextView
 		TextSpan selection = Selection;
 		Buffer.Delete(selection.Start, selection.Length);
 		return selection.Start;
-	}
-
-	public void DeleteWord(int direction) {
-		if (HasSelection) {
-			DeleteSelection();
-			return;
-		}
-
-		int offset = CaretOffset;
-
-		if (direction > 0) {
-			while (offset < Snapshot.Length && !IsWordCharacter(Snapshot[offset]) &&
-				Snapshot[offset] is not ('\n' or '\r')) offset++;
-
-			while (offset < Snapshot.Length && IsWordCharacter(Snapshot[offset])) offset++;
-
-			if (offset == CaretOffset && offset < Snapshot.Length) {
-				DeleteForward();
-				return;
-			}
-
-			Buffer.Delete(CaretOffset, offset - CaretOffset);
-			SyncSnapshot(CaretOffset);
-			MoveTo(CaretOffset, extend: false);
-			return;
-		}
-
-		while (offset > 0 && !IsWordCharacter(Snapshot[offset - 1]) &&
-			Snapshot[offset - 1] is not ('\n' or '\r')) offset--;
-
-		while (offset > 0 && IsWordCharacter(Snapshot[offset - 1])) offset--;
-
-		if (offset == CaretOffset) {
-			Backspace();
-			return;
-		}
-
-		Buffer.Delete(offset, CaretOffset - offset);
-		SyncSnapshot(offset);
-		MoveTo(offset, extend: false);
 	}
 
 	public void DeleteLines() {
@@ -1210,201 +919,6 @@ public sealed partial class TextView : ITextView
 
 		SyncSnapshot(start);
 		MoveTo(Math.Min(start, Snapshot.Length), extend: false);
-	}
-
-	public void MoveLines(int direction) {
-		(int first, int last) = SelectedLines();
-
-		int target = direction < 0 ? first - 1 : last + 1;
-
-		if (target < 0 || target >= Snapshot.LineCount) return;
-
-		int blockStart = Snapshot.GetLineStartOffset(Math.Min(first, target));
-		int blockEnd = Snapshot.GetLineSpan(Math.Max(last, target)).End;
-
-		string moving = Buffer.GetText(Snapshot.GetLineStartOffset(first),
-			Snapshot.GetLineSpan(last).End - Snapshot.GetLineStartOffset(first));
-
-		string other = Buffer.GetText(Snapshot.GetLineStartOffset(target),
-			Snapshot.GetLineSpan(target).End - Snapshot.GetLineStartOffset(target));
-
-		string separator = Buffer.LineEnding.ToSpan().ToString();
-
-		string replacement = direction < 0
-			? moving + separator + other
-			: other + separator + moving;
-
-		int caretOffsetInLine = CaretOffset - Snapshot.GetLineStartOffset(CaretLine);
-		int caretLineWithinBlock = CaretLine - first;
-
-		Buffer.BeginEdit();
-		Buffer.Replace(blockStart, blockEnd - blockStart, replacement);
-		Buffer.EndEdit();
-
-		SyncSnapshot(blockStart);
-
-		int movedFirst = direction < 0 ? first - 1 : first + 1;
-		int caretLine = Math.Clamp(movedFirst + caretLineWithinBlock, 0, Snapshot.LineCount - 1);
-		TextSpan caretSpan = Snapshot.GetLineSpan(caretLine);
-
-		int anchorLine = Math.Clamp(movedFirst, 0, Snapshot.LineCount - 1);
-		int movedLast = Math.Clamp(movedFirst + (last - first), 0, Snapshot.LineCount - 1);
-
-		if (first != last) {
-			SelectionAnchor = Snapshot.GetLineStartOffset(anchorLine);
-			CaretOffset = Snapshot.GetLineSpan(movedLast).End;
-			_desiredColumn = -1;
-			return;
-		}
-
-		MoveTo(Math.Min(caretSpan.Start + caretOffsetInLine, caretSpan.End), extend: false);
-	}
-
-	public void CopyLines(int direction) {
-		(int first, int last) = SelectedLines();
-
-		int start = Snapshot.GetLineStartOffset(first);
-		int end = Snapshot.GetLineSpan(last).End;
-
-		string text = Buffer.GetText(start, end - start);
-		string separator = Buffer.LineEnding.ToSpan().ToString();
-
-		Buffer.BeginEdit();
-		Buffer.Insert(direction < 0 ? start : end, direction < 0 ? text + separator : separator + text);
-		Buffer.EndEdit();
-
-		SyncSnapshot(start);
-
-		int lines = last - first + 1;
-		int caretLine = Math.Clamp(CaretLine + (direction < 0 ? 0 : lines), 0, Snapshot.LineCount - 1);
-
-		TextSpan span = Snapshot.GetLineSpan(caretLine);
-		MoveTo(Math.Min(span.Start + CaretColumn, span.End), extend: false);
-	}
-
-	public void IndentLines(int direction) {
-		(int first, int last) = SelectedLines();
-
-		int start = Snapshot.GetLineStartOffset(first);
-		int end = Snapshot.GetLineSpan(last).End;
-
-		string text = Buffer.GetText(start, end - start);
-		string separator = Buffer.LineEnding.ToSpan().ToString();
-
-		string[] lines = text.Split('\n');
-		System.Text.StringBuilder builder = new(text.Length + lines.Length);
-
-		for (int i = 0; i < lines.Length; i++) {
-			string line = lines[i].TrimEnd('\r');
-
-			if (direction > 0) builder.Append(line.Length == 0 ? line : "\t" + line);
-			else if (line.StartsWith('\t')) builder.Append(line[1..]);
-			else {
-				int spaces = 0;
-
-				while (spaces < line.Length && spaces < TabWidth && line[spaces] == ' ') spaces++;
-
-				builder.Append(line[spaces..]);
-			}
-
-			if (i < lines.Length - 1) builder.Append(separator);
-		}
-
-		Buffer.BeginEdit();
-		Buffer.Replace(start, end - start, builder.ToString());
-		Buffer.EndEdit();
-
-		SyncSnapshot(start);
-
-		SelectionAnchor = Snapshot.GetLineStartOffset(Math.Clamp(first, 0, Snapshot.LineCount - 1));
-		CaretOffset = Snapshot.GetLineSpan(Math.Clamp(last, 0, Snapshot.LineCount - 1)).End;
-		_desiredColumn = -1;
-	}
-
-	public void ToggleLineComment(string marker = "//") {
-		(int first, int last) = SelectedLines();
-
-		int start = Snapshot.GetLineStartOffset(first);
-		int end = Snapshot.GetLineSpan(last).End;
-
-		string text = Buffer.GetText(start, end - start);
-		string separator = Buffer.LineEnding.ToSpan().ToString();
-		string[] lines = text.Split('\n');
-
-		bool allCommented = true;
-		int indent = int.MaxValue;
-
-		foreach (string raw in lines) {
-			string line = raw.TrimEnd('\r');
-
-			if (line.Trim().Length == 0) continue;
-
-			if (!line.TrimStart().StartsWith(marker, StringComparison.Ordinal)) allCommented = false;
-
-			indent = Math.Min(indent, line.Length - line.TrimStart().Length);
-		}
-
-		if (indent == int.MaxValue) indent = 0;
-
-		System.Text.StringBuilder builder = new(text.Length + (lines.Length * 3));
-
-		for (int i = 0; i < lines.Length; i++) {
-			string line = lines[i].TrimEnd('\r');
-
-			if (line.Trim().Length == 0) builder.Append(line);
-			else if (allCommented) {
-				int at = line.IndexOf(marker, StringComparison.Ordinal);
-
-				int after = at + marker.Length;
-
-				if (after < line.Length && line[after] == ' ') after++;
-
-				builder.Append(line[..at]).Append(line[after..]);
-			}
-			else {
-				builder.Append(line[..Math.Min(indent, line.Length)])
-					.Append(marker)
-					.Append(' ')
-					.Append(line[Math.Min(indent, line.Length)..]);
-			}
-
-			if (i < lines.Length - 1) builder.Append(separator);
-		}
-
-		Buffer.BeginEdit();
-		Buffer.Replace(start, end - start, builder.ToString());
-		Buffer.EndEdit();
-
-		SyncSnapshot(start);
-
-		if (first != last) {
-			SelectionAnchor = Snapshot.GetLineStartOffset(first);
-			CaretOffset = Snapshot.GetLineSpan(Math.Clamp(last, 0, Snapshot.LineCount - 1)).End;
-			_desiredColumn = -1;
-			return;
-		}
-
-		TextSpan span = Snapshot.GetLineSpan(Math.Clamp(first, 0, Snapshot.LineCount - 1));
-		MoveTo(Math.Min(span.Start + CaretColumn, span.End), extend: false);
-	}
-
-	public void InsertLine(int direction) {
-		int line = CaretLine;
-		TextSpan span = Snapshot.GetLineSpan(line);
-
-		string current = Buffer.GetText(span.Start, span.Length);
-		string indent = current[..(current.Length - current.TrimStart(' ', '\t').Length)];
-		string separator = Buffer.LineEnding.ToSpan().ToString();
-
-		int at = direction < 0 ? span.Start : span.End;
-		string inserted = direction < 0 ? indent + separator : separator + indent;
-
-		Buffer.BeginEdit();
-		Buffer.Insert(at, inserted);
-		Buffer.EndEdit();
-
-		SyncSnapshot(at);
-		MoveTo(direction < 0 ? at + indent.Length : at + inserted.Length, extend: false);
 	}
 
 	public void SelectLine() {

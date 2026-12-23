@@ -71,7 +71,7 @@ public class UndoSaveTests
 		view.MoveTo(1, extend: false);
 
 		Type(view, "ab");
-		Assert.True(view.TryAutoClose('('));
+		view.Type('(');
 		Type(view, "cd");
 
 		Assert.Equal("xab(cd)", view.Buffer.GetText());

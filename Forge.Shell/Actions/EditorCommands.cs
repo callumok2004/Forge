@@ -46,12 +46,12 @@ public static class EditorCommands
 		Move("cursorHome", "Cursor Home", "Home", static (view, extend) => view.MoveToLineStart(extend));
 		Move("cursorEnd", "Cursor End", "End", static (view, extend) => view.MoveToLineEnd(extend));
 
-		Add("deleteLeft", "Delete Left", "Backspace", static view => view.Backspace(), deletes: true);
+		Add("deleteLeft", "Delete Left", "Backspace|Shift+Backspace", static view => view.Backspace(), deletes: true);
 		Add("deleteRight", "Delete Right", "Delete", static view => view.DeleteForward(), deletes: true);
 		Add("deleteWordLeft", "Delete Word Left", "Ctrl+Backspace", static view => view.DeleteWord(-1), deletes: true);
 		Add("deleteWordRight", "Delete Word Right", "Ctrl+Delete", static view => view.DeleteWord(1), deletes: true);
 
-		Add("editor.action.insertNewLine", "Insert New Line", "Enter", view => {
+		Add("editor.action.insertNewLine", "Insert New Line", "Enter|Shift+Enter", view => {
 			view.InsertNewLine();
 			context.Workbench.IntelliSense?.Typed('\n');
 		});
@@ -60,13 +60,16 @@ public static class EditorCommands
 		Add("editor.action.revealDefinition", "Go to Definition", "F12", _ => context.Workbench.IntelliSense?.RevealDefinition());
 		Add("editor.action.goToImplementation", "Go to Implementations", "Ctrl+F12", _ => context.Workbench.IntelliSense?.GoToImplementation());
 		Add("editor.action.goToReferences", "Go to References", "Shift+F12", _ => context.Workbench.IntelliSense?.FindReferences());
-		Add("editor.action.insertLineAfter", "Insert Line Below", "Ctrl+Enter", static view => view.InsertLine(1));
-		Add("editor.action.insertLineBefore", "Insert Line Above", "Ctrl+Shift+Enter", static view => view.InsertLine(-1));
-
-		Add("tab", "Tab", "Tab", static view => {
-			if (view.HasSelection) view.IndentLines(1);
-			else view.InsertTab();
+		Add("editor.action.insertLineAfter", "Insert Line Below", "Ctrl+Enter", view => {
+			view.InsertLine(1);
+			context.Workbench.IntelliSense?.Typed('\n');
 		});
+		Add("editor.action.insertLineBefore", "Insert Line Above", "Ctrl+Shift+Enter", view => {
+			view.InsertLine(-1);
+			context.Workbench.IntelliSense?.Typed('\n');
+		});
+
+		Add("tab", "Tab", "Tab", static view => view.InsertTab());
 
 		Add("outdent", "Outdent", "Shift+Tab", static view => view.IndentLines(-1));
 		Add("editor.action.indentLines", "Indent Line", "Ctrl+]", static view => view.IndentLines(1));
@@ -82,14 +85,14 @@ public static class EditorCommands
 		Add("editor.action.addSelectionToNextFindMatch", "Add Selection to Next Find Match", "Ctrl+D", static view => view.SelectNextOccurrence());
 		Add("editor.action.jumpToBracket", "Go to Bracket", "Ctrl+Shift+\\", static view => view.GoToMatchingBracket());
 
-		Add("editor.action.clipboardCopyAction", "Copy", "Ctrl+C", static view => Clipboard.SetText(view.CopyText()));
+		Add("editor.action.clipboardCopyAction", "Copy", "Ctrl+C|Ctrl+Insert", static view => Clipboard.SetText(view.CopyForClipboard()));
 
-		Add("editor.action.clipboardCutAction", "Cut", "Ctrl+X", static view => {
-			Clipboard.SetText(view.CopyText());
+		Add("editor.action.clipboardCutAction", "Cut", "Ctrl+X|Shift+Delete", static view => {
+			Clipboard.SetText(view.CopyForClipboard());
 			view.Cut();
 		});
 
-		Add("editor.action.clipboardPasteAction", "Paste", "Ctrl+V", static view => view.InsertText(Clipboard.GetText()));
+		Add("editor.action.clipboardPasteAction", "Paste", "Ctrl+V|Shift+Insert", static view => view.Paste(Clipboard.GetText()));
 		Add("undo", "Undo", "Ctrl+Z", static view => view.Undo());
 		Add("redo", "Redo", "Ctrl+Y", static view => view.Redo());
 

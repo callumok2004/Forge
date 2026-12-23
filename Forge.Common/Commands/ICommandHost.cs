@@ -23,6 +23,7 @@ public interface ICommandHost
 
 	bool EditActiveDocument(Func<string, string?> transform);
 	string? GetDocumentText(string path);
+	(int TabSize, bool InsertSpaces)? GetIndentation(string path) => null;
 	Task<bool> ApplyWorkspaceEditAsync(WorkspaceEdit edit);
 	void SetSemanticTokens(string path, IReadOnlyList<SemanticToken> tokens);
 	void ReportProblems(string owner, bool build, IReadOnlyList<Diagnostic> problems);

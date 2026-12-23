@@ -11,7 +11,8 @@ public sealed record GrammarEntry(
 	string[] FileNames,
 	string? LineComment,
 	string? BlockCommentStart,
-	string? BlockCommentEnd);
+	string? BlockCommentEnd,
+	string? Configuration = null);
 
 public static class GrammarIndex
 {
@@ -130,7 +131,8 @@ public static class GrammarIndex
 					Strings(element, "filenames"),
 					Text(element, "lineComment"),
 					Text(element, "blockCommentStart"),
-					Text(element, "blockCommentEnd")), element.TryGetProperty("embedded", out JsonElement embedded) && embedded.ValueKind == JsonValueKind.True));
+					Text(element, "blockCommentEnd"),
+					Text(element, "configuration")), element.TryGetProperty("embedded", out JsonElement embedded) && embedded.ValueKind == JsonValueKind.True));
 			}
 		}
 		catch (Exception exception) when (exception is IOException or JsonException or UnauthorizedAccessException) {
