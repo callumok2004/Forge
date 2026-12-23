@@ -7,28 +7,26 @@
 	<ItemGroup>
 		<PackageVersion Include="CommunityToolkit.HighPerformance" Version="8.4.2" />
 		<PackageVersion Include="CommunityToolkit.Diagnostics" Version="8.4.2" />
-		<PackageVersion Include="System.IO.Hashing" Version="10.0.13" />
+		<PackageVersion Include="System.IO.Hashing" Version="11.0.1" />
 
-		<PackageVersion Include="Vortice.Direct2D1" Version="3.8.3" />
-		<PackageVersion Include="Vortice.Direct3D11" Version="3.8.3" />
-		<PackageVersion Include="Vortice.D3DCompiler" Version="3.8.3" />
-		<PackageVersion Include="Vortice.DXGI" Version="3.8.3" />
-		<PackageVersion Include="Vortice.DirectComposition" Version="3.8.3" />
+		<PackageVersion Include="Vortice.Direct2D1" Version="3.9.0" />
+		<PackageVersion Include="Vortice.Direct3D11" Version="3.9.0" />
+		<PackageVersion Include="Vortice.D3DCompiler" Version="3.9.0" />
+		<PackageVersion Include="Vortice.DXGI" Version="3.9.0" />
+		<PackageVersion Include="Vortice.DirectComposition" Version="3.9.0" />
 		<PackageVersion Include="Vortice.Win32" Version="3.2.3" />
 
-		<PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.13" />
-		<PackageVersion Include="StreamJsonRpc" Version="2.26.150" />
-		<PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+		<PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
+		<PackageVersion Include="StreamJsonRpc" Version="2.26.154" />
+		<PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
 
-		<PackageVersion Include="Microsoft.Diagnostics.NETCore.Client" Version="0.2.661903" />
-		<PackageVersion Include="Microsoft.Diagnostics.Runtime" Version="4.0.732401" />
-		<PackageVersion Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="3.2.5" />
+		<PackageVersion Include="Microsoft.Diagnostics.NETCore.Client" Version="0.2.756701" />
+		<PackageVersion Include="Microsoft.Diagnostics.Runtime" Version="4.2.751201" />
+		<PackageVersion Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="4.0.2" />
 
-		<PackageVersion Include="ICSharpCode.Decompiler" Version="9.1.0.7988" />
+		<PackageVersion Include="ICSharpCode.Decompiler" Version="11.3.0.10298" />
 
-		<PackageVersion Include="xunit.v3" Version="4.0.2" />
-		<PackageVersion Include="xunit.runner.visualstudio" Version="4.0.0" />
-		<PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.9.0" />
+		<PackageVersion Include="xunit.v3" Version="4.0.4" />
 		<PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
 	</ItemGroup>
 </Project>
