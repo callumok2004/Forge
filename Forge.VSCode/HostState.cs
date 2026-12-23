@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Forge.Core;
 
 namespace Forge.VSCode;
 
@@ -52,12 +53,12 @@ public sealed class HostState
 	public JsonObject ToJson() {
 		JsonArray visible = [];
 
-		foreach (HostEditor editor in VisibleEditors) visible.Add(editor.ToJson());
+		foreach (HostEditor editor in VisibleEditors) visible.Push(editor.ToJson());
 
 		JsonArray folders = [];
 
 		if (WorkspacePath is { Length: > 0 } root) {
-			folders.Add(new JsonObject {
+			folders.Push(new JsonObject {
 				["name"] = System.IO.Path.GetFileName(root.TrimEnd(System.IO.Path.DirectorySeparatorChar)),
 				["uri"] = HostEditor.UriFor(root),
 				["index"] = 0,

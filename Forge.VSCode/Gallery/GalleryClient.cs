@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Forge.Core;
 
 namespace Forge.VSCode.Gallery;
 
@@ -148,10 +149,10 @@ public static class GalleryClient
 	}
 
 	private static async Task<JsonDocument?> SendAsync(IReadOnlyList<(int Type, string Value)> criteria, int pageSize, int sortBy, int flags, CancellationToken cancellation) {
-		JsonArray filters = [new JsonObject { ["filterType"] = FilterTarget, ["value"] = "Microsoft.VisualStudio.Code" }, new JsonObject { ["filterType"] = FilterExcludeWithFlags, ["value"] = Unpublished.ToString(System.Globalization.CultureInfo.InvariantCulture) }];
+		JsonArray filters = new(new JsonObject { ["filterType"] = FilterTarget, ["value"] = "Microsoft.VisualStudio.Code" }, new JsonObject { ["filterType"] = FilterExcludeWithFlags, ["value"] = Unpublished.ToString(System.Globalization.CultureInfo.InvariantCulture) });
 
 		foreach ((int type, string value) in criteria) {
-			if (value.Length > 0) filters.Add(new JsonObject { ["filterType"] = type, ["value"] = value });
+			if (value.Length > 0) filters.Push(new JsonObject { ["filterType"] = type, ["value"] = value });
 		}
 
 		JsonObject body = new() {

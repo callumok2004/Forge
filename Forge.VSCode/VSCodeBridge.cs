@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 
 using Forge.Common.Commands;
 using Forge.Common.Render;
+using Forge.Core;
 
 namespace Forge.VSCode;
 
@@ -38,11 +39,11 @@ public sealed class VSCodeBridge(ICommandRegistry commands, ICommandHost host) :
 
 					if (bucket[rule.Kind] is not JsonArray list) bucket[rule.Kind] = list = [];
 
-					list.Add(rule.Target);
+					list.Push(rule.Target);
 				}
 			}
 
-			extensions.Add(new JsonObject {
+			extensions.Push(new JsonObject {
 				["id"] = extension.Identifier,
 				["name"] = extension.DisplayName,
 				["directory"] = extension.Directory,
@@ -542,7 +543,7 @@ public sealed class VSCodeBridge(ICommandRegistry commands, ICommandHost host) :
 	private JsonNode? CommandList() {
 		JsonArray list = [];
 
-		foreach (ICommand command in commands.All()) list.Add(command.GetId());
+		foreach (ICommand command in commands.All()) list.Push(command.GetId());
 
 		return list;
 	}

@@ -47,6 +47,10 @@
 		<UseSystemResourceKeys>true</UseSystemResourceKeys>
 	</PropertyGroup>
 
+	<PropertyGroup Condition="$(MSBuildProjectName.StartsWith('Forge.')) And !$(MSBuildProjectDirectory.Contains('tools')) And '$(MSBuildProjectName)'!='Forge.Tests' And '$(MSBuildProjectName)'!='Forge.Benchmarks' And '$(MSBuildProjectName)'!='Forge.Workloads'">
+		<IsAotCompatible>true</IsAotCompatible>
+	</PropertyGroup>
+
 	<PropertyGroup Condition="'$(Configuration)'=='Debug'">
 		<DefineConstants>$(DefineConstants);FORGE_DEBUG</DefineConstants>
 	</PropertyGroup>

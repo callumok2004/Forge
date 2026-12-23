@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Forge.Common.Commands;
 using Forge.Common.Debug;
+using Forge.Core;
 using Forge.Extensions.Dotnet.Server;
 using Forge.Extensions.Dotnet.Solution;
 
@@ -72,7 +73,7 @@ public sealed class HotReloadFeature(RoslynLanguageClient server, DotnetSettings
 	private async Task BeginAsync(string sessionId) {
 		JsonArray capabilities = [];
 
-		foreach (string capability in HotReloadCapabilities.For(_program!)) capabilities.Add(capability);
+		foreach (string capability in HotReloadCapabilities.For(_program!)) capabilities.Push(capability);
 
 		JsonNode? result = await server.RequestAsync(StartMethod, new JsonObject { ["capabilities"] = capabilities, ["programs"] = new JsonArray(_program) }).ConfigureAwait(false);
 

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 
 using Forge.Common.Debug;
+using Forge.Core;
 
 namespace Forge.Debug;
 
@@ -364,7 +365,7 @@ public sealed class BreakpointStore
 
 		lock (_sync) {
 			foreach (SourceBreakpoint breakpoint in _source) {
-				source.Add(new JsonObject {
+				source.Push(new JsonObject {
 					["path"] = breakpoint.Path,
 					["line"] = breakpoint.Line,
 					["condition"] = breakpoint.Condition,
@@ -376,7 +377,7 @@ public sealed class BreakpointStore
 			}
 
 			foreach (FunctionBreakpoint breakpoint in _functions) {
-				functions.Add(new JsonObject {
+				functions.Push(new JsonObject {
 					["name"] = breakpoint.Name,
 					["condition"] = breakpoint.Condition,
 					["hitCondition"] = breakpoint.HitCondition,

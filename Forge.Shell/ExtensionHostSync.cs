@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 
 using Forge.Common.Commands;
 using Forge.Core.Native;
+using Forge.Core;
 using Forge.Editor;
 using Forge.Terminal;
 using Forge.Text;
@@ -90,9 +91,9 @@ public sealed class ExtensionHostSync
 
 			JsonArray entries = [];
 
-			foreach (Problem problem in list) entries.Add(ToHost(problem));
+			foreach (Problem problem in list) entries.Push(ToHost(problem));
 
-			changed.Add(new JsonArray { HostEditor.UriFor(file), entries });
+			changed.Push(new JsonArray(HostEditor.UriFor(file), entries));
 		}
 
 		List<string>? cleared = null;
@@ -103,7 +104,7 @@ public sealed class ExtensionHostSync
 
 		foreach (string file in cleared ?? []) {
 			_sentDiagnostics.Remove(file);
-			changed.Add(new JsonArray { HostEditor.UriFor(file), new JsonArray() });
+			changed.Push(new JsonArray(HostEditor.UriFor(file), new JsonArray()));
 		}
 
 		if (changed.Count > 0) _bridge.Notify("languages/updateDiagnostics", new JsonObject { ["entries"] = changed });
@@ -176,13 +177,13 @@ public sealed class ExtensionHostSync
 				["uri"] = current,
 				["version"] = buffer.Version,
 				["isDirty"] = document.IsDirty(),
-				["changes"] = new JsonArray {
+				["changes"] = new JsonArray(
 					new JsonObject {
 						["offset"] = change.Offset,
 						["length"] = change.RemovedLength,
 						["text"] = buffer.InsertedText(change).ToString(),
-					},
-				},
+					}
+				),
 			});
 		}
 
@@ -328,7 +329,7 @@ public sealed class ExtensionHostSync
 		JsonObject? active = null;
 		int column = 0;
 
-		foreach (EditorGroup group in _workbench.Grid.Items) groups.Add(GroupState(group, ++column, visible, ref active));
+		foreach (EditorGroup group in _workbench.Grid.Items) groups.Push(GroupState(group, ++column, visible, ref active));
 
 		return new JsonObject {
 			["activeTextEditor"] = active,
@@ -367,7 +368,7 @@ public sealed class ExtensionHostSync
 				}
 			}
 
-			tabs.Add(tab);
+			tabs.Push(tab);
 		}
 
 		return new JsonObject { ["viewColumn"] = column, ["isActive"] = group.IsActive, ["tabs"] = tabs };
@@ -387,8 +388,8 @@ public sealed class ExtensionHostSync
 
 		return new JsonObject {
 			["document"] = new JsonObject { ["uri"] = uri.DeepClone(), ["languageId"] = LanguageOf(document) },
-			["selections"] = new JsonArray { new JsonObject { ["anchor"] = Point(snapshot, view.SelectionAnchor), ["active"] = Point(snapshot, view.CaretOffset) } },
-			["visibleRanges"] = new JsonArray { new JsonObject { ["start"] = new JsonObject { ["line"] = first, ["character"] = 0 }, ["end"] = new JsonObject { ["line"] = last, ["character"] = 0 } } },
+			["selections"] = new JsonArray(new JsonObject { ["anchor"] = Point(snapshot, view.SelectionAnchor), ["active"] = Point(snapshot, view.CaretOffset) }),
+			["visibleRanges"] = new JsonArray(new JsonObject { ["start"] = new JsonObject { ["line"] = first, ["character"] = 0 }, ["end"] = new JsonObject { ["line"] = last, ["character"] = 0 } }),
 			["viewColumn"] = column,
 			["tabSize"] = view.TabWidth,
 		};
@@ -635,14 +636,14 @@ public sealed class ExtensionHostSync
 
 			if (!byFile.TryGetValue(problem.File, out JsonArray? list)) byFile[problem.File] = list = [];
 
-			list.Add(ToHost(problem));
+			list.Push(ToHost(problem));
 		}
 
 		if (only is not null) return byFile.TryGetValue(only, out JsonArray? single) ? single : new JsonArray();
 
 		JsonArray all = [];
 
-		foreach ((string file, JsonArray list) in byFile) all.Add(new JsonArray { HostEditor.UriFor(file), list });
+		foreach ((string file, JsonArray list) in byFile) all.Push(new JsonArray(HostEditor.UriFor(file), list));
 
 		return all;
 	}

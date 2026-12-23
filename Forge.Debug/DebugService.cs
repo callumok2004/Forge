@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json.Nodes;
 
 using Forge.Common.Debug;
+using Forge.Core;
 
 namespace Forge.Debug;
 
@@ -805,7 +806,7 @@ public sealed class DebugService : IDebug, IDisposable
 				if (breakpoint.Profile == ProfilePoint.None && breakpoint.LogMessage is { Length: > 0 } log &&
 					session.Capabilities.LogPoints) entry["logMessage"] = log;
 
-				payload.Add(entry);
+				payload.Push(entry);
 				lines.Add(breakpoint.Line);
 				profiles.Add(breakpoint.Profile);
 			}
@@ -849,7 +850,7 @@ public sealed class DebugService : IDebug, IDisposable
 		foreach (FunctionBreakpoint breakpoint in _breakpoints.Functions) {
 			if (!activated || !breakpoint.Enabled) continue;
 
-			functions.Add(new JsonObject { ["name"] = breakpoint.Name });
+			functions.Push(new JsonObject { ["name"] = breakpoint.Name });
 		}
 
 		await session.SetFunctionBreakpointsAsync(functions).ConfigureAwait(false);
@@ -857,7 +858,7 @@ public sealed class DebugService : IDebug, IDisposable
 		JsonArray filters = [];
 
 		foreach (ExceptionBreakpoint breakpoint in _breakpoints.Exceptions) {
-			if (breakpoint.Enabled) filters.Add(breakpoint.Filter);
+			if (breakpoint.Enabled) filters.Push(breakpoint.Filter);
 		}
 
 		await session.SetExceptionBreakpointsAsync(filters).ConfigureAwait(false);

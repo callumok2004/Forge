@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 
 using Forge.Common.Commands;
+using Forge.Core;
 
 namespace Forge.Extensions.Dotnet.Server.Features;
 
@@ -132,7 +133,7 @@ public sealed class DiagnosticRequests(RoslynLanguageClient client)
 
 					if (context is not null) entry["_vs_projectContext"] = context.DeepClone();
 
-					previous.Add(entry);
+					previous.Push(entry);
 				}
 			}
 

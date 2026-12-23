@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 
 using Forge.Common.Debug;
+using Forge.Core;
 
 namespace Forge.Debug;
 
@@ -181,7 +182,7 @@ public sealed class LaunchConfigurations
 
 			if (options[configuration] is not JsonArray list) options[configuration] = list = [];
 
-			list.Add(new JsonObject {
+			list.Push(new JsonObject {
 				["label"] = label,
 				["args"] = new JsonArray([.. args.Select(static arg => (JsonNode?)JsonValue.Create(arg))]),
 				["enabled"] = true,

@@ -13,10 +13,13 @@
 	</PropertyGroup>
 
 	<PropertyGroup Condition="'$(PublishAot)'=='true'">
-		<StackTraceSupport>false</StackTraceSupport>
 		<IlcOptimizationPreference>Speed</IlcOptimizationPreference>
 		<IlcFoldIdenticalMethodBodies>true</IlcFoldIdenticalMethodBodies>
 	</PropertyGroup>
+
+	<ItemGroup Condition="'$(PublishAot)'=='true'">
+		<TrimmerRootAssembly Include="Forge.Commands;Forge.Common;Forge.Debug;Forge.Editor;Forge.Extensions;Forge.Git;Forge.Language;Forge.Render;Forge.Shell;Forge.UI;Forge.VSCode;Forge.Webview;Forge.Workbench;Forge.Workspace;Microsoft.Diagnostics.Tracing.TraceEvent;Microsoft.Diagnostics.FastSerialization" />
+	</ItemGroup>
 
 	<ItemGroup>
 		<ProjectReference Include="..\Forge.Shell\Forge.Shell.csproj" />

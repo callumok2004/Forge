@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 using Forge.Core.Native;
+using Forge.Core;
 using Forge.Extensions.Dotnet.Server.Features;
 using Forge.Language;
 
@@ -312,7 +313,7 @@ public sealed partial class RoslynLanguageClient : IDisposable
 
 				JsonArray included = [];
 
-				foreach (string project in subset) included.Add(project);
+				foreach (string project in subset) included.Push(project);
 
 				Notify("project/open", new JsonObject { ["projects"] = included });
 				return true;
@@ -329,7 +330,7 @@ public sealed partial class RoslynLanguageClient : IDisposable
 
 		JsonArray projects = [];
 
-		foreach (string project in _projectPaths) projects.Add(project);
+		foreach (string project in _projectPaths) projects.Push(project);
 
 		Notify("project/open", new JsonObject { ["projects"] = projects });
 		return true;

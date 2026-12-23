@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Forge.Core;
 
 namespace Forge.Extensions.Dotnet.Server.Features;
 
@@ -79,7 +80,7 @@ public sealed class WatchedFiles(RoslynLanguageClient client) : IDisposable
 
 		lock (_sync) {
 			foreach ((string path, int kind) in _pending) {
-				changes.Add(new JsonObject { ["uri"] = RoslynLanguageClient.ToUri(path), ["type"] = kind });
+				changes.Push(new JsonObject { ["uri"] = RoslynLanguageClient.ToUri(path), ["type"] = kind });
 				reload |= kind != Changed && path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase);
 			}
 

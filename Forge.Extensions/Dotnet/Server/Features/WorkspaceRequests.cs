@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Forge.Core;
 
 namespace Forge.Extensions.Dotnet.Server.Features;
 
@@ -44,7 +45,7 @@ public sealed class WorkspaceRequests(RoslynLanguageClient client)
 		try {
 			JsonArray paths = [];
 
-			foreach (string project in projects) paths.Add(project);
+			foreach (string project in projects) paths.Push(project);
 
 			JsonNode? result = await client.RequestAsync("workspace/_roslyn_restore", new JsonObject {
 				["projectFilePaths"] = paths,

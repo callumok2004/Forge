@@ -1,10 +1,17 @@
 using Microsoft.Extensions.DependencyInjection;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
 namespace Forge.Common;
 
+[UnconditionalSuppressMessage("Trimming", "IL2026", Justification = Rooted)]
+[UnconditionalSuppressMessage("Trimming", "IL2065", Justification = Rooted)]
+[UnconditionalSuppressMessage("Trimming", "IL2070", Justification = Rooted)]
+[UnconditionalSuppressMessage("Trimming", "IL2075", Justification = Rooted)]
 public sealed class ForgeBuilder
 {
+	private const string Rooted = "Every assembly with components is listed as a TrimmerRootAssembly in Forge.App.csproj.";
+
 	private const BindingFlags StaticMembers = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
 
 	private readonly ServiceCollection _services = [];
@@ -28,12 +35,12 @@ public sealed class ForgeBuilder
 
 	public ForgeBuilder WithAssemblyOf<T>() => Then(() => _assemblies.Add(typeof(T).Assembly));
 
-	public ForgeBuilder WithComponent<TService, TImplementation>()
+	public ForgeBuilder WithComponent<TService, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>()
 		where TService : class
 		where TImplementation : class, TService
 		=> Then(() => _services.AddSingleton<TService, TImplementation>());
 
-	public ForgeBuilder WithComponent<TImplementation>()
+	public ForgeBuilder WithComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>()
 		where TImplementation : class
 		=> Then(() => _services.AddSingleton<TImplementation>());
 
