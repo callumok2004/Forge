@@ -40,9 +40,9 @@ Write-Host "bun $BunVersion"
 Remove-Item $out -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path $app, $obj | Out-Null
 
-Step "Publishing Forge $version (self-contained, ReadyToRun)"
+Step "Publishing Forge $version (native)"
 dotnet publish (Join-Path $root 'Forge.App\Forge.App.csproj') -c Release -r win-x64 --self-contained true --nologo `
-	-p:PublishReadyToRun=true -p:DebugType=none -p:SatelliteResourceLanguages=en `
+	-p:PublishAot=true -p:DebugType=none -p:SatelliteResourceLanguages=en `
 	-p:BunVersion=$BunVersion -p:ForgeDev=true -o $app
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
 

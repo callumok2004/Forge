@@ -8,16 +8,12 @@ set OUTPUT=%~dp0artifacts\publish\%RUNTIME%
 if exist "%OUTPUT%" rmdir /s /q "%OUTPUT%"
 
 echo.
-echo === Publishing (%CONFIG%, %RUNTIME%, self-contained) ===
+echo === Publishing (%CONFIG%, %RUNTIME%, native) ===
 dotnet publish "%~dp0Forge.App\Forge.App.csproj" ^
     -c %CONFIG% ^
     -r %RUNTIME% ^
     --self-contained true ^
-    -p:PublishSingleFile=true ^
-    -p:IncludeNativeLibrariesForSelfExtract=true ^
-    -p:IncludeAllContentForSelfExtract=true ^
-    -p:EnableCompressionInSingleFile=true ^
-    -p:PublishReadyToRun=true ^
+    -p:PublishAot=true ^
     -p:DebugType=none ^
     -o "%OUTPUT%"
 

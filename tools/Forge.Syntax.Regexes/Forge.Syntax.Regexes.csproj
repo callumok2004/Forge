@@ -3,6 +3,7 @@
 		<RootNamespace>Forge.Syntax.TextMate</RootNamespace>
 		<EnableDefaultCompileItems>false</EnableDefaultCompileItems>
 		<Nullable>enable</Nullable>
+		<DebugType>none</DebugType>
 	</PropertyGroup>
 
 	<ItemGroup>
