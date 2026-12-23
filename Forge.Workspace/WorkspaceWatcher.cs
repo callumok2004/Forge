@@ -80,7 +80,7 @@ public sealed class WorkspaceWatcher : IDisposable
 
 		if (path.EndsWith(".lock", StringComparison.OrdinalIgnoreCase)) return false;
 
-		return path.Equals("HEAD", StringComparison.OrdinalIgnoreCase) || path.Equals("index", StringComparison.OrdinalIgnoreCase) || path.Equals("packed-refs", StringComparison.OrdinalIgnoreCase) || path.EndsWith("_HEAD", StringComparison.OrdinalIgnoreCase) || path.StartsWith("refs", StringComparison.OrdinalIgnoreCase);
+		return path.Equals("HEAD", StringComparison.OrdinalIgnoreCase) || path.Equals("index", StringComparison.OrdinalIgnoreCase) || path.Equals("packed-refs", StringComparison.OrdinalIgnoreCase) || path.EndsWith("_HEAD", StringComparison.OrdinalIgnoreCase) || path.StartsWith("refs", StringComparison.OrdinalIgnoreCase) || path.StartsWith("reftable", StringComparison.OrdinalIgnoreCase);
 	}
 
 	private static int StateStart(ReadOnlySpan<char> path) {
@@ -90,7 +90,7 @@ public sealed class WorkspaceWatcher : IDisposable
 			int separator = path[offset..].IndexOf(Path.DirectorySeparatorChar);
 			ReadOnlySpan<char> segment = separator < 0 ? path[offset..] : path.Slice(offset, separator);
 
-			if (offset > 0 && (segment.Equals("HEAD", StringComparison.OrdinalIgnoreCase) || segment.Equals("index", StringComparison.OrdinalIgnoreCase) || segment.Equals("packed-refs", StringComparison.OrdinalIgnoreCase) || segment.EndsWith("_HEAD", StringComparison.OrdinalIgnoreCase) || segment.Equals("refs", StringComparison.OrdinalIgnoreCase) || segment.Equals("modules", StringComparison.OrdinalIgnoreCase) || segment.Equals("objects", StringComparison.OrdinalIgnoreCase) || segment.Equals("logs", StringComparison.OrdinalIgnoreCase))) return offset;
+			if (offset > 0 && (segment.Equals("HEAD", StringComparison.OrdinalIgnoreCase) || segment.Equals("index", StringComparison.OrdinalIgnoreCase) || segment.Equals("packed-refs", StringComparison.OrdinalIgnoreCase) || segment.EndsWith("_HEAD", StringComparison.OrdinalIgnoreCase) || segment.Equals("refs", StringComparison.OrdinalIgnoreCase) || segment.Equals("reftable", StringComparison.OrdinalIgnoreCase) || segment.Equals("modules", StringComparison.OrdinalIgnoreCase) || segment.Equals("objects", StringComparison.OrdinalIgnoreCase) || segment.Equals("logs", StringComparison.OrdinalIgnoreCase))) return offset;
 
 			if (separator < 0) return -1;
 

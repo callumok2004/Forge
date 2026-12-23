@@ -193,7 +193,7 @@ public sealed class GitRepositories(string workspace, GitDiscoveryOptions option
 		return -1;
 	}
 
-	private static bool IsGitDirEntry(ReadOnlySpan<char> segment) => segment is "HEAD" or "index" or "refs" or "objects" or "logs" or "info" or "hooks" or "modules" or "packed-refs" or "config" or "FETCH_HEAD" or "ORIG_HEAD" or "MERGE_HEAD";
+	private static bool IsGitDirEntry(ReadOnlySpan<char> segment) => segment is "HEAD" or "index" or "refs" or "reftable" or "objects" or "logs" or "info" or "hooks" or "modules" or "packed-refs" or "config" or "FETCH_HEAD" or "ORIG_HEAD" or "MERGE_HEAD";
 
 	private IGitRepository? Find(string root) {
 		string trimmed = root.TrimEnd(Path.DirectorySeparatorChar);

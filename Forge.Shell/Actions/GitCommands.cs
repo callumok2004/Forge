@@ -116,7 +116,7 @@ public static class GitCommands
 		graph.ChangesOpened = (title, from, to) => {
 			if (graph.Repository is { } repository) OpenChanges(repository.GetRootPath(), title, from, to);
 		};
-		workbench.BlameHover = new BlameHover(workbench, (root, commit) => OpenChanges(root, $"{commit.ShortId} - {commit.Subject}", commit.Parents.Length > 0 ? commit.Parents[0] : GitHistoryReader.EmptyTree, commit.Id));
+		workbench.BlameHover = new BlameHover(workbench, (root, commit) => OpenChanges(root, $"{commit.ShortId} - {commit.Subject}", GitHistoryReader.ParentOrEmpty(commit), commit.Id));
 		CommitHover commitHover = new(graph);
 		graph.CommitHovered = commitHover.Target;
 		graph.ChangeOpened = (commit, change) => {

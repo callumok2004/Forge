@@ -59,6 +59,8 @@ public static class GitWorkspaceInfo
 			ReadOnlySpan<char> text = File.ReadAllText(head).AsSpan().Trim();
 			const string prefix = "ref: refs/heads/";
 
+			if (text.EndsWith("/.invalid", StringComparison.Ordinal)) return null;
+
 			return text.StartsWith(prefix, StringComparison.Ordinal)
 				? text[prefix.Length..].ToString()
 				: text[..Math.Min(7, text.Length)].ToString();

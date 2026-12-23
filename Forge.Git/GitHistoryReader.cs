@@ -88,7 +88,7 @@ public static class GitHistoryReader
 	}
 
 	public static (int Files, int Insertions, int Deletions)? ShortStat(string root, GitCommit commit) {
-		if (GitProcess.Run(root, "diff", "--shortstat", commit.Parents.Length > 0 ? commit.Parents[0] : EmptyTree, commit.Id, "--") is not { } output) return null;
+		if (GitProcess.Run(root, "diff", "--shortstat", ParentOrEmpty(commit), commit.Id, "--") is not { } output) return null;
 
 		int files = 0;
 		int insertions = 0;
@@ -108,9 +108,12 @@ public static class GitHistoryReader
 		return files == 0 ? null : (files, insertions, deletions);
 	}
 
-	public const string EmptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+	private const string EmptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+	private const string EmptyTreeSha256 = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321";
 
-	public static IReadOnlyList<GitCommitChange> Changes(string root, GitCommit commit) => Changes(root, commit.Parents.Length > 0 ? commit.Parents[0] : EmptyTree, commit.Id);
+	public static string ParentOrEmpty(GitCommit commit) => commit.Parents.Length > 0 ? commit.Parents[0] : commit.Id.Length > 40 ? EmptyTreeSha256 : EmptyTree;
+
+	public static IReadOnlyList<GitCommitChange> Changes(string root, GitCommit commit) => Changes(root, ParentOrEmpty(commit), commit.Id);
 
 	public static IReadOnlyList<GitCommitChange> Changes(string root, string from, string to) {
 		string? output = GitProcess.Run(root, "diff", "-z", "--name-status", "-M", from, to, "--");

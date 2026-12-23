@@ -91,7 +91,7 @@ public sealed class ScmGraphView : Panel
 			return;
 		}
 
-		ChangesOpened?.Invoke($"{commit.ShortId} - {commit.Subject}", commit.Parents.Length > 0 ? commit.Parents[0] : GitHistoryReader.EmptyTree, commit.Id);
+		ChangesOpened?.Invoke($"{commit.ShortId} - {commit.Subject}", GitHistoryReader.ParentOrEmpty(commit), commit.Id);
 	}
 
 	public IGitRepository? Repository {
