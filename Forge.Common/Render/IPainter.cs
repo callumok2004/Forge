@@ -35,6 +35,7 @@ public interface IPainter
 	ITextFont GetCode();
 	ITextFont GetCodeStrong();
 	ITextFont GetCodeSmall();
+	ITextFont GetTerminal();
 
 	ITextFont GetCodeLens();
 	ITextFont GetUi();

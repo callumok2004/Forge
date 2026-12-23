@@ -386,6 +386,21 @@ public class TerminalScreenTests
 		Assert.Equal(top, Visible(screen, 0));
 	}
 
+	[Fact]
+	public void ScrolledViewStaysPutWhileOldLinesAreDropped() {
+		TerminalScreen screen = Screen(20);
+
+		for (int i = 0; i < TerminalScreen.ScrollbackLimit + 200; i++) screen.Write($"line {i}\r\n");
+
+		screen.ScrollBy(1000);
+		string top = screen.LogicalText(FirstLine(screen));
+
+		for (int i = 0; i < 600; i++) screen.Write($"more {i}\r\n");
+
+		Assert.Equal(top, screen.LogicalText(FirstLine(screen)));
+		Assert.InRange(screen.ScrollbackCount, TerminalScreen.ScrollbackLimit, TerminalScreen.ScrollbackLimit + 256);
+	}
+
 	private static int FindLine(TerminalScreen screen, string start) {
 		for (int i = 0; i < screen.LineCount; i++) {
 			if (screen.LogicalText(i).StartsWith(start, StringComparison.Ordinal)) return i;

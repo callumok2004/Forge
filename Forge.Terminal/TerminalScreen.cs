@@ -13,7 +13,9 @@ public struct TerminalCell
 
 public sealed class TerminalScreen
 {
-	private const int ScrollbackLimit = 5000;
+	private const int TrimBatch = 256;
+
+	public static int ScrollbackLimit { get; set; } = 5000;
 
 	private const int MaxParameters = 16;
 
@@ -269,10 +271,11 @@ public sealed class TerminalScreen
 	public void Write(ReadOnlySpan<char> text) {
 		lock (Sync) {
 			int before = _lines.Count;
+			_trimmed = 0;
 
 			foreach (char character in text) Consume(character);
 
-			if (ScrollOffset > 0) ScrollOffset = Math.Clamp(ScrollOffset + _lines.Count - before, 0, ScrollbackCount);
+			if (ScrollOffset > 0) ScrollOffset = Math.Clamp(ScrollOffset + _lines.Count + _trimmed - before, 0, ScrollbackCount);
 		}
 	}
 
@@ -590,7 +593,7 @@ public sealed class TerminalScreen
 	private void Trim() {
 		int excess = _lines.Count - Rows - ScrollbackLimit;
 
-		if (excess <= 0) return;
+		if (excess <= 0 || (excess < TrimBatch && excess < ScrollbackLimit)) return;
 
 		for (int i = 0; i < excess; i++) {
 			_wrapped.Remove(_lines[i]);
@@ -598,7 +601,10 @@ public sealed class TerminalScreen
 		}
 
 		_lines.RemoveRange(0, excess);
+		_trimmed += excess;
 	}
+
+	private int _trimmed;
 
 	private void EraseDisplay(int mode) {
 		switch (mode) {

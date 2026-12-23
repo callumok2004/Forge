@@ -616,7 +616,6 @@ public sealed partial class TextView : ITextView
 	public const int TextPaddingLeft = 8;
 	private const int LinesPerWheelNotch = 3;
 	private const int ColumnsPerWheelNotch = 6;
-	private const float CaretWidth = 2f;
 	private const float ScrollbarWidth = 14f;
 	private const float HorizontalScrollbarHeight = 12f;
 	private const float ScrollbarMinThumb = 28f;
@@ -675,7 +674,44 @@ public sealed partial class TextView : ITextView
 	private Func<string>? _bufferText;
 	private TextBuffer? _bufferTextOwner;
 
-	public void ResetBlink() => CaretVisible = true;
+	public void ResetBlink() {
+		CaretVisible = true;
+		_caretSince = System.Diagnostics.Stopwatch.GetTimestamp();
+	}
+
+	private long _caretSince = System.Diagnostics.Stopwatch.GetTimestamp();
+	private long _caretMoveSince;
+	private bool _caretPlaced;
+	private (float X, float Y) _caretFrom;
+	private (float X, float Y) _caretTarget;
+	private int _drawnCaretStep;
+	private bool _drawnCaretMoving;
+	private PixelRect _drawnCaret;
+
+	public PixelRect HideCaret() {
+		if (!CaretVisible) return PixelRect.Empty;
+
+		CaretVisible = false;
+		return _drawnCaret;
+	}
+
+	private static int CaretStep(float phase, float lineHeight) => EditorCaret.Blinking == "expand" ? (int)MathF.Round(phase * lineHeight / 2f) : (int)MathF.Round(phase * 32f);
+
+	public PixelRect TickCaret(ITextFont font) {
+		if (!CaretVisible) ResetBlink();
+		if (!_rendered) return PixelRect.Empty;
+		if (!_drawnCaretMoving && CaretStep(EditorCaret.Phase(_caretSince), font.GetLineHeight()) == _drawnCaretStep) return PixelRect.Empty;
+
+		(float x, float y) = CaretPosition();
+		float originX = _renderedX + GutterWidth(font) + TextPaddingLeft - ScrollX;
+		PixelRect next = PixelRect.Around(originX + x - 2f, _renderedY + y - ScrollY - 1f, EditorCaret.WidthInPixels(font.GetCellWidth(), Scale) + 4f, font.GetLineHeight() + 2f);
+		return next.Union(_drawnCaret).Intersect(PixelRect.Around(_renderedX, _renderedY, _renderedWidth, _renderedHeight));
+	}
+
+	private (float X, float Y) CaretPosition() {
+		float progress = EditorCaret.Smooth ? EditorCaret.MoveProgress(_caretMoveSince) : 1f;
+		return progress >= 1f ? _caretTarget : (float.Lerp(_caretFrom.X, _caretTarget.X, progress), float.Lerp(_caretFrom.Y, _caretTarget.Y, progress));
+	}
 
 	public int CaretOffset { get; private set; }
 
@@ -1623,9 +1659,10 @@ public sealed partial class TextView : ITextView
 
 		float textWidth = Math.Max(0f, viewportWidth - GutterWidth(font) - TextPaddingLeft);
 		float caretX = VisualColumnAt(CaretLine, CaretOffset) * font.GetCellWidth();
+		float caretWidth = EditorCaret.WidthInPixels(font.GetCellWidth(), Scale);
 
 		if (caretX < ScrollX) ScrollX = caretX;
-		else if (caretX + CaretWidth > ScrollX + textWidth) ScrollX = caretX + CaretWidth - textWidth;
+		else if (caretX + caretWidth > ScrollX + textWidth) ScrollX = caretX + caretWidth - textWidth;
 
 		ScrollX = Math.Max(0f, ScrollX);
 	}
@@ -1661,12 +1698,10 @@ public sealed partial class TextView : ITextView
 		float viewportHeight) {
 		(float caretX, float caretY) = PointForOffset(font, CaretOffset, viewportX, viewportY);
 
-		PixelRect caret = PixelRect.Around(caretX - 1f, caretY - 1f, CaretWidth + 2f, font.GetLineHeight() + 2f);
+		PixelRect caret = PixelRect.Around(caretX - 1f, caretY - 1f, EditorCaret.WidthInPixels(font.GetCellWidth(), Scale) + 2f, font.GetLineHeight() + 2f);
 
 		return caret.Intersect(PixelRect.Around(viewportX, viewportY, viewportWidth, viewportHeight));
 	}
-
-	public PixelRect RenderedCaretRect(ITextFont font) => _rendered ? CaretRect(font, _renderedX, _renderedY, _renderedWidth, _renderedHeight) : default;
 
 	private bool _rendered;
 	private float _renderedX;
@@ -1704,6 +1739,8 @@ public sealed partial class TextView : ITextView
 			damage = damage.Union(RowRect(font, previousCaretLine, viewportX, viewportY, viewportWidth));
 			damage = damage.Union(RowRect(font, caretLine, viewportX, viewportY, viewportWidth));
 		}
+
+		if (_renderedVersion != Buffer.Version || _renderedCaret != CaretOffset) damage = damage.Union(_drawnCaret);
 
 		TextSpan selection = Selection;
 
@@ -1913,6 +1950,9 @@ public sealed partial class TextView : ITextView
 
 		painter.PushClip(textAreaLeft, y, textAreaWidth, height);
 		DrawCodeLenses(painter, y, textLeft, width, lineHeight);
+
+		_drawnCaret = PixelRect.Empty;
+		_drawnCaretMoving = false;
 
 		if (CaretVisible) DrawCaret(painter, caretLine, firstLine, textLeft, y, lineHeight);
 
@@ -2564,10 +2604,72 @@ public sealed partial class TextView : ITextView
 	private void DrawCaret(IPainter painter, int caretLine, int firstLine, float textLeft, float viewportTop, float lineHeight) {
 		if (caretLine < firstLine) return;
 
-		float caretTop = viewportTop + TopOf(caretLine, lineHeight) - ScrollY;
-		float caretX = textLeft + (VisualColumnAt(caretLine, CaretOffset) * painter.GetCode().GetCellWidth());
+		ITextFont font = painter.GetCode();
+		float cellWidth = font.GetCellWidth();
+		(float X, float Y) target = (VisualColumnAt(caretLine, CaretOffset) * cellWidth, TopOf(caretLine, lineHeight));
 
-		painter.FillRectangle(MathF.Round(caretX), caretTop, CaretWidth, lineHeight, Theme.CursorForeground);
+		if (!_caretPlaced || !EditorCaret.Smooth) _caretTarget = target;
+		else if (target != _caretTarget) {
+			_caretFrom = CaretPosition();
+			_caretTarget = target;
+			_caretMoveSince = System.Diagnostics.Stopwatch.GetTimestamp();
+		}
+
+		_caretPlaced = true;
+
+		(float X, float Y) at = CaretPosition();
+		float phase = EditorCaret.Phase(_caretSince);
+		float width = EditorCaret.WidthInPixels(cellWidth, Scale);
+		float x = MathF.Round(textLeft + at.X);
+		float top = MathF.Round(viewportTop + at.Y - ScrollY);
+		float height = lineHeight;
+		Color color = Theme.CursorForeground;
+
+		_drawnCaretMoving = at != target;
+		_drawnCaretStep = CaretStep(phase, lineHeight);
+		_drawnCaret = PixelRect.Around(x - 2f, top - 1f, width + 4f, lineHeight + 2f);
+
+		if (phase <= 0f) return;
+
+		bool filled = EditorCaret.Style is "line" or "block";
+
+		if (EditorCaret.Style is "line" or "line-thin" && width >= 2f && at.X >= 1f) x -= 1f;
+
+		if (EditorCaret.Style is "underline" or "underline-thin") {
+			height = MathF.Max(1f, MathF.Floor((EditorCaret.Style == "underline" ? 2f : 1f) * Scale));
+			top += lineHeight - height;
+		}
+
+		if (EditorCaret.Blinking == "expand") {
+			float scaled = height * phase;
+			top += (height - scaled) / 2f;
+			height = scaled;
+		}
+		else if (phase < 1f) color = color.WithAlpha(color.A * phase);
+
+		if (EditorCaret.Style == "block-outline") {
+			float line = MathF.Max(1f, MathF.Floor(Scale));
+			painter.FillRectangle(x, top, width, line, color);
+			painter.FillRectangle(x, top + height - line, width, line, color);
+			painter.FillRectangle(x, top, line, height, color);
+			painter.FillRectangle(x + width - line, top, line, height, color);
+			return;
+		}
+
+		painter.FillRectangle(x, top, width, height, color);
+
+		if (!filled || width <= 2f * Scale || _drawnCaretMoving || CaretOffset >= Snapshot.Length) return;
+
+		Span<char> next = stackalloc char[2];
+		next[0] = Snapshot[CaretOffset];
+		int length = 1;
+
+		if (char.IsHighSurrogate(next[0]) && CaretOffset + 1 < Snapshot.Length) next[length++] = Snapshot[CaretOffset + 1];
+		if (char.IsWhiteSpace(next[0])) return;
+
+		painter.PushClip(x, top, width, height);
+		painter.DrawText(font, next[..length], textLeft + target.X, viewportTop + target.Y - ScrollY + font.GetBaseline(), Theme.EditorBackground);
+		painter.PopClip();
 	}
 
 	private void DrawChangeMark(IPainter painter, int line, float divider, float lineTop, float lineHeight) {

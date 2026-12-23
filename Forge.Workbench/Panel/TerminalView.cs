@@ -460,6 +460,8 @@ public sealed partial class TerminalScreenPanel : Panel
 		return true;
 	}
 
+	public static string CursorStyle { get; set; } = "block";
+
 	public override void Paint(IPainter painter) {
 		float scale = Scale;
 
@@ -469,7 +471,7 @@ public sealed partial class TerminalScreenPanel : Panel
 			return;
 		}
 
-		ITextFont font = painter.GetCode();
+		ITextFont font = painter.GetTerminal();
 		float padding = Metrics.Space8 * scale;
 		float cellWidth = font.GetCellWidth();
 		float rowHeight = font.GetLineHeight();
@@ -517,7 +519,18 @@ public sealed partial class TerminalScreenPanel : Panel
 
 				if (!ghost.IsEmpty) painter.DrawText(font, ghost[..Math.Min(ghost.Length, Math.Max(0, screen.Columns - screen.CursorColumn))], caretX, caretY + font.GetBaseline(), Theme.SectionHeaderForeground);
 
-				painter.FillRectangle(caretX, caretY, cellWidth, rowHeight, Theme.CursorForeground.WithAlpha(0.6f));
+				float line = MathF.Max(1f, MathF.Floor(scale));
+				Color caret = Theme.CursorForeground;
+
+				if (!HasFocus) {
+					painter.FillRectangle(caretX, caretY, cellWidth, line, caret);
+					painter.FillRectangle(caretX, caretY + rowHeight - line, cellWidth, line, caret);
+					painter.FillRectangle(caretX, caretY, line, rowHeight, caret);
+					painter.FillRectangle(caretX + cellWidth - line, caretY, line, rowHeight, caret);
+				}
+				else if (CursorStyle == "line") painter.FillRectangle(caretX, caretY, line, rowHeight, caret);
+				else if (CursorStyle == "underline") painter.FillRectangle(caretX, caretY + rowHeight - line, cellWidth, line, caret);
+				else painter.FillRectangle(caretX, caretY, cellWidth, rowHeight, caret.WithAlpha(0.6f));
 			}
 		}
 

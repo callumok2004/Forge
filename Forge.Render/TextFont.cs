@@ -123,6 +123,10 @@ public sealed class TextFont : ITextFont, IDisposable
 
 	internal DWrite.IDWriteFontFace FontFace => _fontFace;
 
+	internal Ligatures? Ligatures { get; private set; }
+
+	internal void UseLigatures(DWrite.IDWriteTextAnalyzer? analyzer) => Ligatures = analyzer is null || !_isMonospace ? null : new Ligatures(analyzer, _fontFace);
+
 	private void ResolveAscii() {
 		uint[] codePoints = new uint[AsciiCount];
 		for (int i = 0; i < AsciiCount; i++) codePoints[i] = (uint)i;

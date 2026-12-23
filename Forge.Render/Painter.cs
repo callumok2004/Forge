@@ -69,6 +69,8 @@ public sealed class Painter : IPainter, IDisposable
 
 	ITextFont IPainter.GetCodeStrong() => CodeStrong;
 
+	ITextFont IPainter.GetTerminal() => _fonts.Terminal;
+
 	ITextFont IPainter.GetCodeSmall() => CodeSmall;
 
 	public ITextFont GetUi(float size, bool strong = false) => _fonts.GetUi(size, strong);
@@ -237,11 +239,36 @@ public sealed class Painter : IPainter, IDisposable
 		int count = 0;
 		float runWidth = 0f;
 		bool colored = false;
+		int ligatureEnd = 0;
+		int ligatureStart = font.Ligatures is null ? -1 : Ligatures.NextSequence(text, 0, out ligatureEnd);
 
 		for (int i = 0; i < text.Length; i++) {
 			char character = text[i];
 
 			if (character < ' ') continue;
+
+			if (i == ligatureStart) {
+				ReadOnlySpan<ushort> shaped = font.Ligatures!.Shape(text.Slice(i, ligatureEnd));
+				int length = ligatureEnd;
+				ligatureStart = Ligatures.NextSequence(text, i + length, out ligatureEnd);
+
+				if (!shaped.IsEmpty) {
+					if (face != 0 && count > 0) {
+						Flush();
+						x += runWidth;
+						count = 0;
+						runWidth = 0f;
+					}
+
+					face = 0;
+					shaped.CopyTo(_glyphIndices.AsSpan(count));
+					_glyphAdvances.AsSpan(count, length).Fill(cellWidth);
+					runWidth += cellWidth * length;
+					count += length;
+					i += length - 1;
+					continue;
+				}
+			}
 
 			bool pair = char.IsHighSurrogate(character) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]);
 			(int glyphFace, ushort glyph, float advance) = pair ? font.GetGlyph(char.ConvertToUtf32(character, text[i + 1])) : font.GetGlyph(character);

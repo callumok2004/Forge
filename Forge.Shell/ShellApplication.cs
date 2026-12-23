@@ -91,7 +91,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 		using Image appIcon = new(device,
 			Path.Combine(AppContext.BaseDirectory, "Assets", "forge-icon.bgra"));
 
-		ApplyEditorSettings(settings);
+		ApplyEditorSettings(settings, fonts);
 
 		Forge.Extensions.Host.BuiltInContributions.RegisterGrammars();
 
@@ -778,10 +778,19 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 	}
 
 
-	private static void ApplyEditorSettings(Settings settings) {
+	private static void ApplyEditorSettings(Settings settings, FontSet fonts) {
+		fonts.ConfigureLigatures(settings.FontLigatures);
+		fonts.ConfigureTerminal(settings.TerminalFontFamily, settings.TerminalFontSize, settings.TerminalLineHeight, settings.TerminalLigatures);
+		Forge.Terminal.TerminalScreen.ScrollbackLimit = settings.TerminalScrollback;
+		TerminalScreenPanel.CursorStyle = settings.TerminalCursorStyle;
+		ColorCustomizations.Set(settings.GetRaw("workbench.colorCustomizations") as System.Text.Json.Nodes.JsonObject, settings.GetString("workbench.colorTheme"));
 		TextView.AlwaysShowFoldIcons = settings.ShowFoldingControls == "always";
 		TextView.NeverShowFoldIcons = settings.ShowFoldingControls == "never";
 		TextView.HighlightFolds = settings.FoldingHighlight;
+		EditorCaret.Blinking = settings.CursorBlinking;
+		EditorCaret.Style = settings.CursorStyle;
+		EditorCaret.Width = settings.CursorWidth;
+		EditorCaret.Smooth = settings.CursorSmoothCaretAnimation != "off";
 		SelectionHighlight.Enabled = settings.SelectionHighlight;
 		SelectionHighlight.Multiline = settings.SelectionHighlightMultiline;
 		SelectionHighlight.MaxLength = settings.SelectionHighlightMaxLength;
@@ -914,7 +923,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			}
 
 			workbench.ShowMinimap = settings.MinimapEnabled;
-			ApplyEditorSettings(settings);
+			ApplyEditorSettings(settings, fonts);
 			foreach (EditorGroup group in workbench.Groups) group.Minimap.Settings = MinimapSettingsFrom(settings);
 			workbench.Panel.DefaultProfile = settings.DefaultTerminalProfile;
 			workbench.IntelliSense.Suggest.DetailsVisible = settings.SuggestDetailsVisible;
@@ -1190,6 +1199,7 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 		const uint ambientIntervalMs = 16;
 
 		window.StartTimer(caretTimerId, Math.Max(100u, AppWindow.CaretBlinkMs));
+		Caret.Restarted = () => window.StartTimer(caretTimerId, Math.Max(100u, AppWindow.CaretBlinkMs));
 
 		window.StartTimer(settleTimerId, 5000u);
 		window.StartTimer(ambientTimerId, ambientIntervalMs);
@@ -1247,6 +1257,9 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			workbench.Webviews.Show(entry.ViewId, html, entry.Directory, bounds, entry.ExtensionId);
 		}
 
+		bool windowActive = true;
+		window.Events.AppActivated += active => windowActive = active;
+
 		void AmbientTick() {
 			long now = System.Diagnostics.Stopwatch.GetTimestamp();
 			float delta = (float)((now - ambientStamp) / (double)System.Diagnostics.Stopwatch.Frequency);
@@ -1271,6 +1284,12 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			if (ambient.Tick(delta)) ambient.Damage(window.Invalidate, device.Width, device.Height);
 
 			if (workbench.Panel.TakeDirty()) workbench.Panel.Repaint();
+
+			if (workbench.FocusedView is not { } view) return;
+
+			PixelRect caret = windowActive && (ui.GetFocus() is null or EditorContent) ? view.TickCaret(painter.GetCode()) : view.HideCaret();
+
+			if (!caret.IsEmpty) Damage(caret);
 		}
 
 		window.Events.Timer += id => {
@@ -1292,12 +1311,6 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 			if (id != caretTimerId ) return;
 
 			Caret.Visible = !Caret.Visible;
-
-			if (workbench.FocusedView is not { } blinking) return;
-
-			blinking.CaretVisible = !blinking.CaretVisible;
-
-			Damage(blinking.RenderedCaretRect(painter.GetCode()));
 		};
 
 		string? lastRenderFailure = null;
@@ -1494,10 +1507,14 @@ public sealed class ShellApplication(ForgeBuilder builder) : IForgeApplication
 		window.Events.CharacterTyped += character => {
 			if (character < ' ' || character == 0x7F || Win32.IsKeyDown(Win32.VkControl)) return;
 
+			Caret.Reset();
 			ui.InternalKeyTyped(character);
 		};
 
-		window.Events.KeyDown += key => ui.InternalKeyCodePressed(key, Modifiers());
+		window.Events.KeyDown += key => {
+			Caret.Reset();
+			ui.InternalKeyCodePressed(key, Modifiers());
+		};
 	}
 
 	private static void LoadExtensions(Workbench workbench, IDebug debugger, Action refresh, Action<Action> post) {

@@ -1805,6 +1805,7 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 
 		StatusBar.Errors = Panel.ErrorCount;
 		StatusBar.Warnings = Panel.WarningCount;
+		StatusBar.Debugging = TitleBar.IsDebugging;
 		StatusBar.Sync(ActiveView, BranchName);
 		Sidebar.SourceControl.SyncIfStale();
 		Sidebar.Graph.SyncIfStale();

@@ -5,7 +5,8 @@
 		"properties": {
 			"editor.fontSize": { "type": "number", "default": 14, "minimum": 6, "maximum": 100, "description": "Controls the font size in pixels." },
 			"editor.fontFamily": { "type": "string", "default": "Consolas, 'Courier New', monospace", "description": "Controls the font family." },
-			"editor.lineHeight": { "type": "number", "default": 0, "description": "Controls the line height. Use 0 to automatically compute the line height from the font size. Values between 0 and 8 will be used as a multiplier with the font size. Values greater than or equal to 8 will be used as effective values." }
+			"editor.lineHeight": { "type": "number", "default": 0, "description": "Controls the line height. Use 0 to automatically compute the line height from the font size. Values between 0 and 8 will be used as a multiplier with the font size. Values greater than or equal to 8 will be used as effective values." },
+			"editor.fontLigatures": { "type": "boolean", "default": false, "description": "Enables/Disables font ligatures ('calt' and 'liga' font features)." }
 		}
 	},
 	{
@@ -16,7 +17,11 @@
 			"editor.indentSize": { "type": ["string", "number"], "default": "tabSize", "description": "The number of spaces used for indentation or `\"tabSize\"` to use the value from `#editor.tabSize#`. This setting is overridden based on the file contents when `#editor.detectIndentation#` is on." },
 			"editor.insertSpaces": { "type": "boolean", "default": true, "description": "Insert spaces when pressing `Tab`. This setting is overridden based on the file contents when `#editor.detectIndentation#` is on." },
 			"editor.codeLens": { "type": "boolean", "default": true, "description": "Controls whether the editor shows CodeLens." },
-			"editor.mouseWheelZoom": { "type": "boolean", "default": false, "description": "Zoom the font of the editor when using mouse wheel and holding `Ctrl`." }
+			"editor.mouseWheelZoom": { "type": "boolean", "default": false, "description": "Zoom the font of the editor when using mouse wheel and holding `Ctrl`." },
+			"editor.cursorBlinking": { "type": "string", "default": "blink", "enum": ["blink", "smooth", "phase", "expand", "solid"], "description": "Control the cursor animation style." },
+			"editor.cursorSmoothCaretAnimation": { "type": "string", "default": "off", "enum": ["off", "explicit", "on"], "enumDescriptions": ["Smooth caret animation is disabled.", "Smooth caret animation is enabled only when the user moves the cursor with an explicit gesture.", "Smooth caret animation is always enabled."], "description": "Controls whether the smooth caret animation should be enabled." },
+			"editor.cursorStyle": { "type": "string", "default": "line", "enum": ["line", "block", "underline", "line-thin", "block-outline", "underline-thin"], "description": "Controls the cursor style in insert input mode." },
+			"editor.cursorWidth": { "type": "integer", "default": 0, "minimum": 0, "description": "Controls the width of the cursor when `#editor.cursorStyle#` is set to `line`." }
 		}
 	},
 	{
@@ -119,7 +124,13 @@
 		"category": "Features",
 		"title": "Terminal",
 		"properties": {
-			"terminal.integrated.defaultProfile.windows": { "type": ["string", "null"], "default": null, "description": "The default terminal profile on Windows." }
+			"terminal.integrated.defaultProfile.windows": { "type": ["string", "null"], "default": null, "description": "The default terminal profile on Windows." },
+			"terminal.integrated.fontFamily": { "type": "string", "default": "", "description": "Controls the font family of the terminal. Defaults to `#editor.fontFamily#`'s value." },
+			"terminal.integrated.fontSize": { "type": "number", "default": 0, "minimum": 0, "maximum": 100, "description": "Controls the font size in pixels of the terminal. Use 0 for `#editor.fontSize#`'s value." },
+			"terminal.integrated.lineHeight": { "type": "number", "default": 1, "minimum": 1, "description": "Controls the line height of the terminal. This number is multiplied by the terminal font size to get the actual line-height in pixels." },
+			"terminal.integrated.fontLigatures.enabled": { "type": "boolean", "default": false, "description": "Controls whether font ligatures are enabled in the terminal. Ligatures will only work if the configured `#terminal.integrated.fontFamily#` supports them." },
+			"terminal.integrated.cursorStyle": { "type": "string", "default": "block", "enum": ["block", "line", "underline"], "description": "Controls the style of terminal cursor when the terminal is focused." },
+			"terminal.integrated.scrollback": { "type": "number", "default": 5000, "minimum": 0, "description": "Controls the maximum number of lines the terminal keeps in its buffer." }
 		}
 	},
 	{

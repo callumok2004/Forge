@@ -89,8 +89,42 @@ public sealed class StatusBar : Panel
 		SizeToContents = true,
 	};
 
+	public bool Debugging { get; set; }
+
+	private Color? _background;
+
+	private void ApplyColors() {
+		Color? background = (Debugging ? ColorCustomizations.Get("statusBar.debuggingBackground") : null) ?? ColorCustomizations.Get("statusBar.background");
+		Color? custom = (Debugging ? ColorCustomizations.Get("statusBar.debuggingForeground") : null) ?? ColorCustomizations.Get("statusBar.foreground");
+		Color foreground = custom ?? Theme.StatusBarForeground;
+		Color hover = ColorCustomizations.Get("statusBarItem.hoverBackground") ?? Theme.StatusBarHoverBackground;
+
+		if (background?.ToArgb() != _background?.ToArgb()) Repaint();
+
+		_background = background;
+
+		foreach (Panel child in Children) {
+			if (child is not Button button) continue;
+
+			button.HoverBackground = hover;
+
+			if (button.Foreground.ToArgb() == foreground.ToArgb()) continue;
+
+			button.Foreground = foreground;
+			button.IconColor = custom is null ? IconColor : _ => foreground;
+			button.Repaint();
+		}
+	}
+
+	public override void PaintBackground(IPainter painter) {
+		if (_background is { } background) painter.FillRectangle(ScreenX, ScreenY, Wide, Tall, background);
+		else base.PaintBackground(painter);
+	}
+
 	public void Sync(ITextView? view, string? branch) {
 		if (_itemsDirty) Rebuild();
+
+		ApplyColors();
 
 		Span<char> buffer = stackalloc char[96];
 

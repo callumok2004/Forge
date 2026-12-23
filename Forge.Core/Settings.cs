@@ -86,7 +86,29 @@ public sealed class Settings
 
 	public bool MouseWheelZoom { get; private set; }
 
+	public string CursorBlinking { get; private set; } = "blink";
+
+	public string CursorStyle { get; private set; } = "line";
+
+	public string CursorSmoothCaretAnimation { get; private set; } = "off";
+
+	public float CursorWidth { get; private set; }
+
 	public string? DefaultTerminalProfile { get; private set; }
+
+	public bool FontLigatures { get; private set; }
+
+	public string[]? TerminalFontFamily { get; private set; }
+
+	public float TerminalFontSize { get; private set; }
+
+	public float TerminalLineHeight { get; private set; } = 1f;
+
+	public bool TerminalLigatures { get; private set; }
+
+	public string TerminalCursorStyle { get; private set; } = "block";
+
+	public int TerminalScrollback { get; private set; } = 5000;
 
 	public int TabSize { get; private set; } = 4;
 
@@ -328,6 +350,17 @@ public sealed class Settings
 		MinimapSectionHeaderFontSize = Number(root, "editor.minimap.sectionHeaderFontSize", defaults.MinimapSectionHeaderFontSize);
 		MinimapSectionHeaderLetterSpacing = Number(root, "editor.minimap.sectionHeaderLetterSpacing", defaults.MinimapSectionHeaderLetterSpacing);
 		MouseWheelZoom = Boolean(root, "editor.mouseWheelZoom", defaults.MouseWheelZoom);
+		FontLigatures = root["editor.fontLigatures"] is JsonValue ligatures && (ligatures.TryGetValue(out bool enabled) ? enabled : ligatures.TryGetValue(out string? features) && features.Length > 0 && !features.Contains("\"calt\" off") && features != "normal");
+		TerminalFontFamily = FontStack(root, "terminal.integrated.fontFamily", []) is { Length: > 0 } terminalFamily ? terminalFamily : null;
+		TerminalFontSize = Number(root, "terminal.integrated.fontSize", defaults.TerminalFontSize) is > 0f and float terminalSize ? Math.Clamp(terminalSize, 6f, 100f) : 0f;
+		TerminalLineHeight = Math.Max(1f, Number(root, "terminal.integrated.lineHeight", defaults.TerminalLineHeight));
+		TerminalLigatures = Boolean(root, "terminal.integrated.fontLigatures.enabled", defaults.TerminalLigatures);
+		TerminalCursorStyle = Choice(root, "terminal.integrated.cursorStyle", defaults.TerminalCursorStyle, "block", "line", "underline");
+		TerminalScrollback = Math.Clamp((int)Number(root, "terminal.integrated.scrollback", defaults.TerminalScrollback), 0, 1_000_000);
+		CursorBlinking = Choice(root, "editor.cursorBlinking", defaults.CursorBlinking, "blink", "smooth", "phase", "expand", "solid");
+		CursorStyle = Choice(root, "editor.cursorStyle", defaults.CursorStyle, "line", "block", "underline", "line-thin", "block-outline", "underline-thin");
+		CursorSmoothCaretAnimation = Choice(root, "editor.cursorSmoothCaretAnimation", defaults.CursorSmoothCaretAnimation, "off", "explicit", "on");
+		CursorWidth = Math.Max(0f, Number(root, "editor.cursorWidth", defaults.CursorWidth));
 		SuggestDetailsVisible = Boolean(root, "editor.suggest.expandDocs", defaults.SuggestDetailsVisible);
 
 		DefaultTerminalProfile = root["terminal.integrated.defaultProfile.windows"] is JsonValue profile && profile.TryGetValue(out string? name) ? name : defaults.DefaultTerminalProfile;
