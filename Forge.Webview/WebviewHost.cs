@@ -1,12 +1,9 @@
-using System.Drawing;
 using System.Runtime.InteropServices;
 
 using Forge.Core;
 using Forge.Core.Native;
 using Forge.Common.Render;
 using Forge.Common.Webview;
-
-using Microsoft.Web.WebView2.Core;
 
 namespace Forge.Webview;
 
@@ -124,7 +121,7 @@ public sealed class WebviewHost(nint window, ICompositionHost composition, strin
 		public PixelRect Bounds;
 		public bool Wanted;
 		public bool Loaded;
-		public CoreWebView2CompositionController? Controller;
+		public WebViewController? Controller;
 		public nint Visual;
 		public List<string>? Queued;
 	}
@@ -141,26 +138,25 @@ public sealed class WebviewHost(nint window, ICompositionHost composition, strin
 
 		try {
 			if (kind == WebviewMouse.LeftDown) {
-				controller.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+				controller.Focus();
 				_leftDown = true;
 			}
 			else if (kind == WebviewMouse.LeftUp) _leftDown = false;
 
 			if (kind == WebviewMouse.Leave && _leftDown) return;
 
-			CoreWebView2MouseEventVirtualKeys keys = _leftDown ? CoreWebView2MouseEventVirtualKeys.LeftButton : CoreWebView2MouseEventVirtualKeys.None;
-			controller.SendMouseInput(Kind(kind), keys, kind == WebviewMouse.Wheel ? (uint)delta : 0u, new Point(x, y));
+			controller.SendMouse(Kind(kind), _leftDown, kind == WebviewMouse.Wheel ? (uint)delta : 0u, new Win32.Point { X = x, Y = y });
 		}
 		catch (Exception exception) when (exception is COMException or InvalidOperationException) {
 		}
 	}
 
-	private static CoreWebView2MouseEventKind Kind(WebviewMouse kind) => kind switch {
-		WebviewMouse.LeftDown => CoreWebView2MouseEventKind.LeftButtonDown,
-		WebviewMouse.LeftUp => CoreWebView2MouseEventKind.LeftButtonUp,
-		WebviewMouse.Wheel => CoreWebView2MouseEventKind.Wheel,
-		WebviewMouse.Leave => CoreWebView2MouseEventKind.Leave,
-		_ => CoreWebView2MouseEventKind.Move,
+	private static MouseEventKind Kind(WebviewMouse kind) => kind switch {
+		WebviewMouse.LeftDown => MouseEventKind.LeftButtonDown,
+		WebviewMouse.LeftUp => MouseEventKind.LeftButtonUp,
+		WebviewMouse.Wheel => MouseEventKind.Wheel,
+		WebviewMouse.Leave => MouseEventKind.Leave,
+		_ => MouseEventKind.Move,
 	};
 
 	private void Place(View view) {
@@ -169,7 +165,7 @@ public sealed class WebviewHost(nint window, ICompositionHost composition, strin
 		PixelRect bounds = view.Bounds;
 		composition.SetVisualBounds(view.Visual, bounds.Left, bounds.Top, bounds.Width, bounds.Height);
 
-		if (view.Controller is { } controller) controller.Bounds = new Rectangle(bounds.Left, bounds.Top, Math.Max(bounds.Width, 0), Math.Max(bounds.Height, 0));
+		if (view.Controller is { } controller) controller.SetBounds(new Win32.Rect { Left = bounds.Left, Top = bounds.Top, Right = Math.Max(bounds.Right, bounds.Left), Bottom = Math.Max(bounds.Bottom, bounds.Top) });
 
 		composition.Commit();
 	}
@@ -178,7 +174,7 @@ public sealed class WebviewHost(nint window, ICompositionHost composition, strin
 
 	private bool _leftDown;
 
-	private CoreWebView2Environment? _environment;
+	private WebViewEnvironment? _environment;
 	private bool _creating;
 	private bool _unavailable;
 	private bool _disposed;
@@ -205,10 +201,9 @@ public sealed class WebviewHost(nint window, ICompositionHost composition, strin
 		if (_unavailable) return false;
 
 		try {
-			return CoreWebView2Environment.GetAvailableBrowserVersionString() is { Length: > 0 };
+			return WebView2.IsInstalled();
 		}
-		catch (Exception exception) when (exception is WebView2RuntimeNotFoundException or DllNotFoundException
-			or EntryPointNotFoundException) {
+		catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException) {
 			_unavailable = true;
 			return false;
 		}
@@ -231,7 +226,7 @@ public sealed class WebviewHost(nint window, ICompositionHost composition, strin
 
 		if (view.Controller is { } controller) {
 			Place(view);
-			controller.CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
+			controller.Core.SetLowMemory(false);
 			controller.IsVisible = view.Loaded;
 
 			if (changed) Navigate(id, view);
@@ -253,7 +248,7 @@ public sealed class WebviewHost(nint window, ICompositionHost composition, strin
 		_zoom = Math.Clamp(factor, 0.25f, 5f);
 
 		foreach (View view in _views.Values) {
-			if (view.Controller is { } controller) controller.ZoomFactor = _zoom;
+			if (view.Controller is { } controller) controller.SetZoom(_zoom);
 		}
 	}
 
@@ -283,7 +278,7 @@ public sealed class WebviewHost(nint window, ICompositionHost composition, strin
 		if (view.Controller is not { } controller) return;
 
 		controller.IsVisible = false;
-		controller.CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
+		controller.Core.SetLowMemory(true);
 	}
 
 	public void PostMessage(string id, string json) {
@@ -293,14 +288,13 @@ public sealed class WebviewHost(nint window, ICompositionHost composition, strin
 			return;
 		}
 
-		if (view is { Loaded: true, Controller.CoreWebView2: { } core }) {
+		if (view is { Loaded: true, Controller.Core: { } core }) {
 			if (Trace) Fail($"deliver [{id}] {json.Length} bytes");
 
 			try {
-				core.PostWebMessageAsJson(json);
+				core.PostJson(json);
 			}
-			catch (Exception exception) when (exception is ArgumentException or COMException
-				or InvalidOperationException) {
+			catch (Exception exception) when (exception is COMException or InvalidOperationException) {
 				Fail($"Could not deliver a {json.Length} byte message to {id}: {exception.Message}");
 			}
 
@@ -320,6 +314,7 @@ public sealed class WebviewHost(nint window, ICompositionHost composition, strin
 		foreach (View view in _views.Values) Release(view, composition);
 
 		_views.Clear();
+		_environment?.Dispose();
 		_environment = null;
 	}
 
@@ -331,10 +326,6 @@ public sealed class WebviewHost(nint window, ICompositionHost composition, strin
 
 		return created;
 	}
-
-	private static Rectangle ToRectangle(in PixelRect bounds) =>
-		new(bounds.Left, bounds.Top, Math.Max(bounds.Right - bounds.Left, 0),
-			Math.Max(bounds.Bottom - bounds.Top, 0));
 
 	private void EnsureEnvironment() {
 		if (_environment is not null || _creating || _unavailable) return;
@@ -349,39 +340,34 @@ public sealed class WebviewHost(nint window, ICompositionHost composition, strin
 		Theming.Color background = Theming.Theme.SidebarBackground;
 		Environment.SetEnvironmentVariable("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", $"FF{(int)(background.R * 255f):X2}{(int)(background.G * 255f):X2}{(int)(background.B * 255f):X2}");
 
-		CoreWebView2EnvironmentOptions options = new() {
-			AdditionalBrowserArguments = BrowserArguments,
-			AreBrowserExtensionsEnabled = false,
-		};
+		string operation = $"create environment in {DataFolder}";
 
-		CoreWebView2Environment.CreateAsync(null, DataFolder, options).ContinueWith(finished => post(() => {
-			if (finished.IsFaulted) {
-				_creating = false;
+		Start(operation, completed => WebView2.CreateEnvironment(DataFolder, BrowserArguments, completed), (WebViewEnvironment environment) => {
+			_creating = false;
 
-				if (MoveToPrivateFolder(finished.Exception?.GetBaseException())) return;
-
-				Fail(Describe($"create environment in {DataFolder}", finished.Exception?.GetBaseException()));
+			if (_disposed) {
+				environment.Dispose();
 				return;
 			}
 
-			_creating = false;
-			_environment = finished.Result;
+			_environment = environment;
 
 			foreach (KeyValuePair<string, View> pair in _views) {
 				if (pair.Value is { Wanted: true, Controller: null }) CreateController(pair.Key, pair.Value);
 			}
-		}), TaskScheduler.Default);
+		});
 	}
 
 	private const int InvalidState = unchecked((int)0x8007139F);
 
-	private bool MoveToPrivateFolder(Exception? exception) {
-		if (exception is not COMException { HResult: InvalidState }) return false;
+	private bool MoveToPrivateFolder(int result) {
+		if (result != InvalidState) return false;
 
 		if (_privateFolder is not null) return _creating || _environment is not null;
 
 		RemoveStaleFolders();
 		_privateFolder = $"{userDataFolder}-{Environment.ProcessId}";
+		_environment?.Dispose();
 		_environment = null;
 		EnsureEnvironment();
 		return true;
@@ -424,70 +410,49 @@ public sealed class WebviewHost(nint window, ICompositionHost composition, strin
 
 		if (view.Visual == 0) view.Visual = composition.CreateVisual();
 
-		Complete("create controller", environment.CreateCoreWebView2CompositionControllerAsync(window), controller => {
+		Start("create controller", completed => environment.CreateController(window, completed), (WebViewController controller) => {
 			if (_disposed || !view.Wanted) {
 				controller.Close();
 				return;
 			}
 
 			view.Controller = controller;
-			controller.RootVisualTarget = Marshal.GetObjectForIUnknown(view.Visual);
-			controller.CursorChanged += (_, _) => {
+			controller.SetRootVisual(view.Visual);
+			controller.OnCursorChanged(() => {
 				_cursor = controller.Cursor;
 				_cursorChanged?.Invoke();
-			};
+			});
 
 			Configure(id, view, controller);
 
 			Place(view);
-			controller.ZoomFactor = _zoom;
+			controller.SetZoom(_zoom);
 			controller.IsVisible = false;
 
 			ReleaseFocus();
 
-			Complete("add api script", controller.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(ApiScript),
-				_ => Navigate(id, view));
+			controller.Core.AddScript(ApiScript, result => post(() => {
+				if (result < 0) Fail(Describe("add api script", result));
+				else Navigate(id, view);
+			}));
 		});
 	}
 
-	private void Configure(string id, View view, CoreWebView2CompositionController controller) {
-		CoreWebView2 core = controller.CoreWebView2;
-		CoreWebView2Settings settings = core.Settings;
+	private void Configure(string id, View view, WebViewController controller) {
+		WebViewCore core = controller.Core;
 
-		settings.AreDefaultContextMenusEnabled = false;
-		settings.AreBrowserAcceleratorKeysEnabled = false;
-		settings.IsStatusBarEnabled = false;
-		settings.IsSwipeNavigationEnabled = false;
-		settings.IsZoomControlEnabled = false;
-		settings.AreDevToolsEnabled = false;
-		settings.IsGeneralAutofillEnabled = false;
-		settings.IsPasswordAutosaveEnabled = false;
+		core.DisableBrowserFeatures();
 
 		Theming.Color background = Theming.Theme.SidebarBackground;
-		controller.DefaultBackgroundColor = Color.FromArgb(255, (int)(background.R * 255f), (int)(background.G * 255f), (int)(background.B * 255f));
+		controller.SetBackground((byte)(background.R * 255f), (byte)(background.G * 255f), (byte)(background.B * 255f));
 
-		core.SetVirtualHostNameToFolderMapping(PageHost, PageDirectory(id),
-			CoreWebView2HostResourceAccessKind.Allow);
+		core.AllowFolder(PageHost, PageDirectory(id));
 
-		if (view.Root is { Length: > 0 } root && Directory.Exists(root)) {
-			core.SetVirtualHostNameToFolderMapping(VirtualHost, root,
-				CoreWebView2HostResourceAccessKind.Allow);
-		}
+		if (view.Root is { Length: > 0 } root && Directory.Exists(root)) core.AllowFolder(VirtualHost, root);
 
-		core.WebMessageReceived += (_, args) => {
-			string payload;
+		core.OnMessage(payload => _message?.Invoke(id, payload));
 
-			try {
-				payload = args.WebMessageAsJson;
-			}
-			catch (ArgumentException) {
-				return;
-			}
-
-			_message?.Invoke(id, payload);
-		};
-
-		core.NavigationCompleted += (_, _) => {
+		core.OnNavigationCompleted(() => {
 			view.Loaded = true;
 
 			if (view.Wanted && !controller.IsVisible) {
@@ -499,40 +464,32 @@ public sealed class WebviewHost(nint window, ICompositionHost composition, strin
 
 			if (view.Queued is not { Count: > 0 } queued) return;
 
-			foreach (string json in queued) core.PostWebMessageAsJson(json);
+			foreach (string json in queued) core.PostJson(json);
 
 			queued.Clear();
-		};
+		});
 
-		core.NewWindowRequested += (_, args) => {
-			args.Handled = true;
+		core.OnNewWindow(uri => {
+			if (uri.Length > 0) OpenExternally(uri);
+		});
 
-			if (args.Uri is { Length: > 0 } uri) OpenExternally(uri);
-		};
-
-		_ = core.CallDevToolsProtocolMethodAsync("Runtime.enable", "{}");
-
-		core.GetDevToolsProtocolEventReceiver("Runtime.exceptionThrown").DevToolsProtocolEventReceived +=
-			(_, args) => Fail($"[{id}] page error: {Shorten(args.ParameterObjectAsJson)}");
+		core.EnableProtocolDomain("Runtime.enable");
+		core.OnProtocolEvent("Runtime.exceptionThrown", details => Fail($"[{id}] page error: {Shorten(details)}"));
 
 		if (Trace) {
-			_ = core.CallDevToolsProtocolMethodAsync("Log.enable", "{}");
-
-			core.GetDevToolsProtocolEventReceiver("Runtime.consoleAPICalled").DevToolsProtocolEventReceived +=
-				(_, args) => Fail($"console {Shorten(args.ParameterObjectAsJson)}");
-
-			core.GetDevToolsProtocolEventReceiver("Log.entryAdded").DevToolsProtocolEventReceived +=
-				(_, args) => Fail($"log {Shorten(args.ParameterObjectAsJson)}");
+			core.EnableProtocolDomain("Log.enable");
+			core.OnProtocolEvent("Runtime.consoleAPICalled", details => Fail($"console {Shorten(details)}"));
+			core.OnProtocolEvent("Log.entryAdded", details => Fail($"log {Shorten(details)}"));
 		}
 
-		core.ProcessFailed += (_, args) => {
+		core.OnProcessFailed(kind => {
 			view.Loaded = false;
-			Fail($"Webview process failed: {args.ProcessFailedKind}.");
-		};
+			Fail($"Webview process failed: {kind}.");
+		});
 	}
 
 	private void Navigate(string id, View view) {
-		if (view.Controller?.CoreWebView2 is not { } core) return;
+		if (view.Controller?.Core is not { } core) return;
 
 		if (Trace) Fail($"navigate {view.Html.Length} bytes");
 
@@ -619,7 +576,7 @@ public sealed class WebviewHost(nint window, ICompositionHost composition, strin
 				controller.IsVisible = false;
 				controller.Close();
 			}
-			catch (Exception exception) when (exception is InvalidOperationException or ObjectDisposedException) {
+			catch (Exception exception) when (exception is COMException or InvalidOperationException) {
 			}
 		}
 
@@ -629,28 +586,31 @@ public sealed class WebviewHost(nint window, ICompositionHost composition, strin
 		view.Visual = 0;
 	}
 
-	private static string Describe(string operation, Exception? exception) =>
-		exception is null ? $"{operation} failed." : $"{operation} failed: {exception.GetType().Name} 0x{exception.HResult:X8} {exception.Message}";
+	private static string Describe(string operation, int result) => $"{operation} failed: 0x{result:X8} {Marshal.GetPInvokeErrorMessage(result)}";
 
-	private void Complete<T>(string operation, Task<T> task, Action<T> continuation) =>
-		task.ContinueWith(finished => post(() => {
-			if (finished.IsFaulted) {
+	private void Start<T>(string operation, Action<Action<int, T?>> begin, Action<T> continuation) where T : class {
+		try {
+			begin((result, created) => post(() => Finish(result, created)));
+		}
+		catch (COMException exception) {
+			Finish(exception.HResult, null);
+		}
+
+		void Finish(int result, T? created) {
+			if (created is null) {
 				_creating = false;
-
-				if (MoveToPrivateFolder(finished.Exception?.GetBaseException())) return;
-
-				Fail(Describe(operation, finished.Exception?.GetBaseException()));
+				if (!MoveToPrivateFolder(result)) Fail(Describe(operation, result));
 				return;
 			}
 
 			try {
-				continuation(finished.Result);
+				continuation(created);
 			}
-			catch (Exception exception) when (exception is COMException or InvalidOperationException
-				or ObjectDisposedException) {
-				Fail(Describe(operation, exception));
+			catch (Exception exception) when (exception is COMException or InvalidOperationException) {
+				Fail(Describe(operation, exception.HResult));
 			}
-		}), TaskScheduler.Default);
+		}
+	}
 
 	private void Fail(string reason) {
 		if (Trace) {
