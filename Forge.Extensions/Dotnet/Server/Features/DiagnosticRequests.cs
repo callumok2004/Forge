@@ -7,10 +7,15 @@ namespace Forge.Extensions.Dotnet.Server.Features;
 
 public sealed class DiagnosticRequests(RoslynLanguageClient client)
 {
-	private readonly Dictionary<string, string> _raw = [with(StringComparer.OrdinalIgnoreCase)];
-	private readonly Dictionary<string, string> _resultIds = [with(StringComparer.OrdinalIgnoreCase)];
+	private const string CompilerErrors = "DocumentCompilerSemantic";
+
+	private static readonly string[] Categories = ["syntax", CompilerErrors, "DocumentAnalyzerSyntax", "DocumentAnalyzerSemantic", "NonLocal", "enc"];
+
+	private sealed record Report(string? ResultId, List<ServerDiagnostic> Items, string? Text);
+
+	private readonly Dictionary<string, Dictionary<(string Context, string Category), Report>> _reports = [with(StringComparer.OrdinalIgnoreCase)];
+	private readonly Dictionary<string, Report> _published = [with(StringComparer.OrdinalIgnoreCase)];
 	private readonly Dictionary<string, CancellationTokenSource> _inflight = [with(StringComparer.OrdinalIgnoreCase)];
-	private readonly Dictionary<string, (string ResultId, string Items)> _contextResults = [with(StringComparer.OrdinalIgnoreCase)];
 	private readonly Dictionary<string, (string Uri, JsonNode? Context, string ResultId)> _workspaceResultIds = [with(StringComparer.Ordinal)];
 	private readonly Dictionary<string, Dictionary<string, List<ServerDiagnostic>>> _workspaceItems = [with(StringComparer.Ordinal)];
 	private readonly Lock _sync = new();
@@ -162,74 +167,26 @@ public sealed class DiagnosticRequests(RoslynLanguageClient client)
 
 	public Func<ProjectContext, Task<IReadOnlySet<string>>>? DefinesFor { get; set; }
 
-	internal JsonArray Overlapping(string path, int startLine, int endLine) {
-		JsonArray result = [];
-		string? stored;
-
-		lock (_sync) _raw.TryGetValue(path, out stored);
-
-		if (stored is null || JsonNode.Parse(stored) is not JsonArray diagnostics) return result;
-
-		for (int i = diagnostics.Count - 1; i >= 0; i--) {
-			JsonNode? entry = diagnostics[i];
-			int first = LspJson.Line(entry?["range"]?["start"]);
-			int last = LspJson.Line(entry?["range"]?["end"]);
-
-			if (last < startLine || first > endLine) continue;
-
-			diagnostics.RemoveAt(i);
-			result.Insert(0, entry);
-		}
-
-		return result;
-	}
-
-	private List<ServerDiagnostic> Store(string path, JsonArray diagnostics) {
-		string compact = diagnostics.ToJsonString();
-
-		lock (_sync) _raw[path] = compact;
-
-		return Read(path, diagnostics);
+	private readonly record struct Target(ProjectContext? Context, IReadOnlySet<string>? Defines)
+	{
+		public string Id => Context?.Id ?? string.Empty;
 	}
 
 	public async Task PullAsync(string path) {
 		if (!client.Documents.IsOpen(path)) return;
 
 		CancellationTokenSource current = new();
-		string? previousResultId;
 
 		lock (_sync) {
 			if (_inflight.Remove(path, out CancellationTokenSource? superseded)) superseded.Cancel();
 
 			_inflight[path] = current;
-			_resultIds.TryGetValue(path, out previousResultId);
 		}
-
-		if (DefinesFor is { } definesFor && client.Contexts.For(path) is { } contexts && contexts.All.Count(static context => !context.IsMiscellaneous) > 1) {
-			try {
-				await PullContextsAsync(path, contexts, definesFor, current.Token).ConfigureAwait(false);
-			}
-			finally {
-				lock (_sync) {
-					if (_inflight.TryGetValue(path, out CancellationTokenSource? active) && active == current) _inflight.Remove(path);
-
-					_resultIds.Remove(path);
-				}
-
-				current.Dispose();
-			}
-
-			return;
-		}
-
-		JsonObject parameters = new() { ["textDocument"] = client.Contexts.Identifier(path) };
-
-		if (previousResultId is not null) parameters["previousResultId"] = previousResultId;
-
-		JsonNode? result;
 
 		try {
-			result = await client.RequestAsync("textDocument/diagnostic", parameters, current.Token).ConfigureAwait(false);
+			Target[] targets = await TargetsAsync(path).ConfigureAwait(false);
+
+			await Task.WhenAll(targets.SelectMany(target => Categories.Select(category => PullAsync(path, targets, target, category, current.Token)))).ConfigureAwait(false);
 		}
 		finally {
 			lock (_sync) {
@@ -238,86 +195,93 @@ public sealed class DiagnosticRequests(RoslynLanguageClient client)
 
 			current.Dispose();
 		}
-
-		if (result?["resultId"]?.GetValue<string>() is { } resultId) {
-			lock (_sync) _resultIds[path] = resultId;
-		}
-
-		if (result?["kind"]?.GetValue<string>() == "unchanged" || result?["items"] is not JsonArray items) return;
-
-		Published?.Invoke(path, Store(path, items));
 	}
 
-	private async Task<JsonArray?> PullContextAsync(string path, ProjectContext context, CancellationToken cancellation) {
-		string key = $"{path}|{context.Id}";
-		JsonObject parameters = new() { ["textDocument"] = client.Contexts.Identifier(path, context) };
-		(string ResultId, string Items) cached;
+	private async Task<Target[]> TargetsAsync(string path) {
+		if (DefinesFor is not { } definesFor || client.Contexts.For(path) is not { } contexts) return [default];
 
-		lock (_sync) _contextResults.TryGetValue(key, out cached);
+		ProjectContext[] loaded = [.. contexts.All.Where(static context => !context.IsMiscellaneous)];
 
-		if (cached.ResultId is not null) parameters["previousResultId"] = cached.ResultId;
+		return loaded.Length < 2 ? [default] : await Task.WhenAll(loaded.Select(async context => new Target(context, await definesFor(context).ConfigureAwait(false)))).ConfigureAwait(false);
+	}
+
+	private async Task PullAsync(string path, Target[] targets, Target target, string category, CancellationToken cancellation) {
+		(string, string) key = (target.Id, category);
+		string? text = client.Documents.Text(path);
+		Report? previous;
+
+		lock (_sync) previous = _reports.GetValueOrDefault(path)?.GetValueOrDefault(key);
+
+		JsonObject parameters = new() {
+			["textDocument"] = target.Context is { } context ? client.Contexts.Identifier(path, context) : client.Contexts.Identifier(path),
+			["identifier"] = category,
+		};
+
+		if (previous?.ResultId is { } resultId) parameters["previousResultId"] = resultId;
 
 		JsonNode? result = await client.RequestAsync("textDocument/diagnostic", parameters, cancellation).ConfigureAwait(false);
 
-		if (cancellation.IsCancellationRequested || result is null) return null;
+		if (result is null) return;
 
-		if (result["kind"]?.GetValue<string>() == "unchanged") return cached.Items is null ? null : JsonNode.Parse(cached.Items) as JsonArray;
+		bool unchanged = result["kind"]?.GetValue<string>() == "unchanged";
 
-		if (result["items"] is not JsonArray items) return null;
+		if (unchanged ? previous is null : result["items"] is not JsonArray) return;
 
-		if (result["resultId"]?.GetValue<string>() is { } resultId) {
-			string compact = items.ToJsonString();
+		Report report = unchanged ? previous! with { Text = text } : new Report(result["resultId"]?.GetValue<string>(), Read(path, result["items"]!.AsArray()), text);
 
-			lock (_sync) _contextResults[key] = (resultId, compact);
+		lock (_sync) {
+			if (cancellation.IsCancellationRequested) return;
+
+			if (!_reports.TryGetValue(path, out Dictionary<(string, string), Report>? reports)) _reports[path] = reports = [];
+
+			reports[key] = report;
 		}
 
-		return items;
+		Publish(path, targets);
 	}
 
-	private async Task PullContextsAsync(string path, ProjectContexts contexts, Func<ProjectContext, Task<IReadOnlySet<string>>> definesFor, CancellationToken cancellation) {
-		string? current = contexts.Current?.Id;
-		JsonArray merged = [];
-		HashSet<string> seen = [with(StringComparer.Ordinal)];
+	private void Publish(string path, Target[] targets) {
+		string? text = client.Documents.Text(path);
 
-		ProjectContext[] targets = [.. contexts.All.Where(static context => !context.IsMiscellaneous)];
-		JsonArray?[] results = await Task.WhenAll(targets.Select(context => PullContextAsync(path, context, cancellation))).ConfigureAwait(false);
+		if (text is null) return;
 
-		if (cancellation.IsCancellationRequested) return;
+		lock (_sync) {
+			if (!_reports.TryGetValue(path, out Dictionary<(string, string), Report>? reports) || !targets.All(target => reports.ContainsKey((target.Id, CompilerErrors)))) return;
 
-		for (int index = 0; index < targets.Length; index++) {
-			ProjectContext context = targets[index];
+			List<ServerDiagnostic> merged = Merge(targets, reports, text, client.Contexts.For(path)?.Current?.Id);
 
-			if (results[index] is not { } items) continue;
+			if (_published.TryGetValue(path, out Report? last) && last.Text == text && last.Items.SequenceEqual(merged)) return;
 
-			IReadOnlySet<string> defined = await definesFor(context).ConfigureAwait(false);
-			string? text = client.Documents.Text(path);
-			bool[]? active = defined.Count == 0 || text is null ? null : Language.Preprocessor.ActiveLines(text, defined);
+			_published[path] = new Report(null, merged, text);
+			Published?.Invoke(path, merged);
+		}
+	}
 
-			foreach (JsonNode? entry in items) {
-				if (entry is null) continue;
+	private static List<ServerDiagnostic> Merge(Target[] targets, Dictionary<(string, string), Report> reports, string text, string? selected) {
+		List<ServerDiagnostic> merged = [];
+		HashSet<ServerDiagnostic> seen = [];
 
-				int line = LspJson.Line(entry["range"]?["start"]) - 1;
-				bool compiled = active is null ? context.Id == current : (uint)line >= (uint)active.Length || active[line];
+		foreach (Target target in targets) {
+			bool[]? active = target.Defines is { Count: > 0 } defines ? Language.Preprocessor.ActiveLines(text, defines) : null;
 
-				if (!compiled) continue;
+			foreach (string category in Categories) {
+				if (!reports.TryGetValue((target.Id, category), out Report? report)) continue;
 
-				string identity = $"{entry["range"]?.ToJsonString()}|{entry["severity"]}|{entry["code"]}|{entry["message"]}";
+				foreach (ServerDiagnostic item in TextShift.Apply(report.Items, report.Text, text)) {
+					bool compiled = targets.Length == 1 || (active is null ? target.Id == selected : (uint)(item.Line - 1) >= (uint)active.Length || active[item.Line - 1]);
 
-				if (seen.Add(identity)) merged.Add(entry.DeepClone());
+					if (compiled && (targets.Length == 1 || seen.Add(item))) merged.Add(item);
+				}
 			}
 		}
 
-		if (cancellation.IsCancellationRequested) return;
-
-		Published?.Invoke(path, Store(path, merged));
+		return merged;
 	}
 
 	internal void Forget(string path) {
 		lock (_sync) {
-			_resultIds.Remove(path);
-			_raw.Remove(path);
-
-			foreach (string key in _contextResults.Keys.Where(key => key.StartsWith(path + "|", StringComparison.OrdinalIgnoreCase)).ToList()) _contextResults.Remove(key);
+			_reports.Remove(path);
+			_published.Remove(path);
 
 			if (_inflight.Remove(path, out CancellationTokenSource? pending)) pending.Cancel();
 		}
@@ -327,7 +291,7 @@ public sealed class DiagnosticRequests(RoslynLanguageClient client)
 		if (parameters?["uri"]?.GetValue<string>() is not { } uri || SourceGeneratedDocuments.IsGenerated(uri) || parameters["diagnostics"] is not JsonArray diagnostics) return;
 
 		string path = RoslynLanguageClient.FromUri(uri);
-		Published?.Invoke(path, Store(path, diagnostics));
+		Published?.Invoke(path, Read(path, diagnostics));
 	}
 
 	private static List<ServerDiagnostic> Read(string path, JsonArray diagnostics) {

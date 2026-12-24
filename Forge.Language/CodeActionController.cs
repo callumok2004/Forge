@@ -17,6 +17,8 @@ public sealed class CodeActionController(IEditorHost workbench, UiQueue ui, Edit
 	private int _caret = -1;
 	private long _due;
 	private int _generation;
+	private (string Path, int Version, int Start, int End) _requested;
+	private Task<IReadOnlyList<CodeActionEntry>>? _request;
 	private IReadOnlyList<CodeActionEntry> _actions = [];
 
 	public CodeActionWidget Widget { get; } = new();
@@ -38,6 +40,8 @@ public sealed class CodeActionController(IEditorHost workbench, UiQueue ui, Edit
 		int anchor = caret - view.GetSelectionLength();
 
 		if (path != _path || version != _version || caret != _caret || anchor != _anchor) {
+			if (path != _path) _request = null;
+
 			_path = path;
 			_version = version;
 			_caret = caret;
@@ -81,7 +85,10 @@ public sealed class CodeActionController(IEditorHost workbench, UiQueue ui, Edit
 	}
 
 	private void Open(ILanguageFeatures features, IReadOnlyList<CodeActionEntry> actions, float x, float y) {
-		Widget.Accepted = index => _ = features.ExecuteCodeActionAsync(index);
+		Widget.Accepted = index => {
+			_request = null;
+			_ = features.ExecuteCodeActionAsync(index);
+		};
 		Widget.Closed = workbench.RestoreEditorFocus;
 		Widget.Show(actions, x, y);
 	}
@@ -100,12 +107,23 @@ public sealed class CodeActionController(IEditorHost workbench, UiQueue ui, Edit
 		int endLine = snapshot.GetLineAt(end);
 		int generation = _generation;
 
+		(string, int, int, int) wanted = (path, workbench.GetActiveDocument()?.GetBuffer().Version ?? -1, start, end);
+
+		if (_request is null || wanted != _requested || !IsReusable(_request)) {
+			_requested = wanted;
+			_request = Task.Run(() => features.CodeActionsAsync(path, startLine + 1, start - snapshot.GetLineStartOffset(startLine) + 1, endLine + 1, end - snapshot.GetLineStartOffset(endLine) + 1, automatic));
+		}
+
+		Task<IReadOnlyList<CodeActionEntry>> request = _request;
+
 		_ = Task.Run(async () => {
-			IReadOnlyList<CodeActionEntry> actions = await features.CodeActionsAsync(path, startLine + 1, start - snapshot.GetLineStartOffset(startLine) + 1, endLine + 1, end - snapshot.GetLineStartOffset(endLine) + 1, automatic).ConfigureAwait(false);
+			IReadOnlyList<CodeActionEntry> actions = await request.ConfigureAwait(false);
 
 			ui.Post(() => done(actions, generation));
 		});
 	}
+
+	private static bool IsReusable(Task<IReadOnlyList<CodeActionEntry>> request) => !request.IsCompleted || (request.IsCompletedSuccessfully && request.Result.Count > 0);
 
 	private void Place(ITextView view, IReadOnlyList<CodeActionEntry> actions, float cellWidth, float scale) {
 		bool any = false;

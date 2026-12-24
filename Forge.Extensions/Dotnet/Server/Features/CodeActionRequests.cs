@@ -16,7 +16,7 @@ public sealed class CodeActionRequests(RoslynLanguageClient client)
 				["end"] = LspJson.Position(endLine, endColumn),
 			},
 			["context"] = new JsonObject {
-				["diagnostics"] = client.Diagnostics.Overlapping(path, startLine, endLine),
+				["diagnostics"] = new JsonArray(),
 				["triggerKind"] = automatic ? 2 : 1,
 			},
 		}).ConfigureAwait(false);
