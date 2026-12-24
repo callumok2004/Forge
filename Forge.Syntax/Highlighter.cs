@@ -86,16 +86,43 @@ public sealed class Highlighter(LanguageDefinition language)
 	}
 
 	private void ShiftColors(int after, int delta) {
-		CachedLine?[] shifted = new CachedLine?[ColorCacheLines];
+		int source = after + 1;
+		int end = _colorCache.Length;
 
-		foreach (CachedLine? entry in _colorCache) {
-			if (entry is not { Line: >= 0 }) continue;
-			if (entry.Line > after) entry.Line += delta;
+		while (end > source && _colorCache[end - 1] is null) end--;
 
-			shifted[entry.Line % ColorCacheLines] = entry;
+		for (int i = source + delta; i < Math.Min(source, _colorCache.Length); i++) Drop(ref _colorCache[i]);
+
+		if (end <= source) return;
+
+		EnsureColorCapacity(end + delta);
+		Array.Copy(_colorCache, source, _colorCache, source + delta, end - source);
+
+		if (delta < 0) Array.Clear(_colorCache, end + delta, -delta);
+		else Array.Clear(_colorCache, source, delta);
+
+		for (int i = source + delta; i < end + delta; i++) {
+			if (_colorCache[i] is { Line: >= 0 } entry) entry.Line = i;
 		}
+	}
 
-		_colorCache = shifted;
+	private void Drop(ref CachedLine? entry) {
+		if (entry is null) return;
+
+		entry = null;
+		_colorCount--;
+	}
+
+	private void EnsureColorCapacity(int required) {
+		if (required > _colorCache.Length) Array.Resize(ref _colorCache, Math.Max(required, _colorCache.Length * 2));
+	}
+
+	private void TrimColors() {
+		long oldest = _colorClock - (ColorCacheLines / 2);
+
+		for (int i = 0; i < _colorCache.Length; i++) {
+			if (_colorCache[i] is { } entry && entry.Used < oldest) Drop(ref _colorCache[i]);
+		}
 	}
 
 	private int _changedFrom = int.MaxValue;
@@ -129,17 +156,34 @@ public sealed class Highlighter(LanguageDefinition language)
 
 	public readonly record struct ColoredToken(int Start, int Length, Theming.Color Color);
 
-	private const int ColorCacheLines = 1024;
+	private const int ColorCacheLines = 16_384;
 
-	private CachedLine?[] _colorCache = new CachedLine?[ColorCacheLines];
+	private CachedLine?[] _colorCache = [];
+	private int _colorCount;
+	private long _colorClock;
 
 	private sealed class CachedLine
 	{
 		public int Line = -1;
+		public long Used;
 		public bool Split;
 		public TextMate.GrammarState? Start;
 
 		public readonly List<ColoredToken> Tokens = [];
+	}
+
+	private CachedLine ColorEntry(int line) {
+		EnsureColorCapacity(line + 1);
+
+		if (_colorCache[line] is not { } entry) {
+			if (_colorCount >= ColorCacheLines) TrimColors();
+
+			_colorCache[line] = entry = new CachedLine();
+			_colorCount++;
+		}
+
+		entry.Used = ++_colorClock;
+		return entry;
 	}
 
 	private TextMate.GrammarTokenizer? GrammarFor() {
@@ -159,7 +203,7 @@ public sealed class Highlighter(LanguageDefinition language)
 	public List<ColoredToken>? ColorLine(TextSnapshot snapshot, int line) {
 		if (GrammarFor() is not { } tokenizer) return null;
 
-		CachedLine entry = _colorCache[(uint)line % ColorCacheLines] ??= new CachedLine();
+		CachedLine entry = ColorEntry(line);
 
 		EnsureGrammarStates(snapshot, tokenizer, line);
 

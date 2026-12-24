@@ -67,4 +67,45 @@ public class IncrementalHighlightTests
 		Assert.True(view.Highlighter.TakeChanged(view.Snapshot, last, out _, out to));
 		Assert.True(to > 31);
 	}
+
+	[Theory]
+	[InlineData("x")]
+	[InlineData("x\n\t\tint y;")]
+	public void EveryLineOfALongFileStaysColoredWhileTyping(string typed) {
+		string text = "class C\n{\n" + string.Concat(Enumerable.Range(0, 3000).Select(i => $"\tvoid M{i}(int a) => N(\"text {i}\");\n")) + "}\n";
+		Highlighter highlighter = new(Languages.ForPath("a.cs"));
+		TextBuffer buffer = new(text);
+		TextSnapshot snapshot = buffer.CreateSnapshot();
+
+		for (int line = 0; line < snapshot.LineCount; line++) highlighter.ColorLine(snapshot, line);
+
+		Assert.Equal(0, Recolored(highlighter, snapshot));
+
+		int edited = 500;
+		int before = snapshot.LineCount;
+		buffer.Insert(snapshot.GetLineSpan(edited).Start, typed + "\n");
+		snapshot = buffer.CreateSnapshot();
+		int inserted = snapshot.LineCount - before;
+		highlighter.Edit(edited, 0, inserted);
+
+		Assert.InRange(Recolored(highlighter, snapshot), 1, inserted + 2);
+		Assert.Equal(0, Recolored(highlighter, snapshot));
+
+		Highlighter fresh = new(Languages.ForPath("a.cs"));
+
+		for (int line = 0; line < snapshot.LineCount; line++) Assert.True(fresh.ColorLine(snapshot, line)!.SequenceEqual(highlighter.ColorLine(snapshot, line)!), $"line {line}");
+	}
+
+	private static int Recolored(Highlighter highlighter, TextSnapshot snapshot) {
+		int count = 0;
+
+		for (int line = 0; line < snapshot.LineCount; line++) {
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			highlighter.ColorLine(snapshot, line);
+
+			if (GC.GetAllocatedBytesForCurrentThread() != before) count++;
+		}
+
+		return count;
+	}
 }
