@@ -61,7 +61,9 @@ public sealed class RoslynFeatures(RoslynLanguageClient server, DotnetSettings s
 		return table is null ? hover : hover is { Length: > 0 } ? string.Concat(hover, Forge.Language.HoverMarkdown.RowSeparator, table) : table;
 	}
 
-	public async Task<IReadOnlyList<WorkspaceSymbol>> WorkspaceSymbolsAsync(string query) {
+	public Task<IReadOnlyList<WorkspaceSymbol>> WorkspaceSymbolsAsync(string query) => SymbolsAsync(server, query);
+
+	public static async Task<IReadOnlyList<WorkspaceSymbol>> SymbolsAsync(RoslynLanguageClient server, string query) {
 		IReadOnlyList<ServerWorkspaceSymbol> symbols = await server.Navigation.WorkspaceSymbolsAsync(query).ConfigureAwait(false);
 
 		return [.. symbols.Select(static symbol => new WorkspaceSymbol(symbol.Name, symbol.Container, (SymbolKind)symbol.Kind, symbol.Path, symbol.Line, symbol.Column))];

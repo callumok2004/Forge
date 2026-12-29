@@ -63,6 +63,11 @@
 					"default": true,
 					"description": "Go to Definition on an abstract or interface member navigates to the single implementation when there is exactly one."
 				},
+				"dotnet.packages.showOutdated": {
+					"type": "boolean",
+					"default": true,
+					"description": "Show the newer version next to outdated NuGet packages in project files. Each package is looked up at most once a day."
+				},
 				"dotnet.projects.maxAutoLoad": {
 					"type": "integer",
 					"default": 100,

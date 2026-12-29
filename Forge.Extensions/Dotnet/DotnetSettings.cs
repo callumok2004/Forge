@@ -42,6 +42,8 @@ public sealed class DotnetSettings
 
 	public bool AllocationHints { get; private set; } = true;
 
+	public bool ShowOutdatedPackages { get; private set; } = true;
+
 	public string StorageDirectory { get; init; } = UserData.Directory;
 
 	public void Read(Settings settings) {
@@ -59,6 +61,7 @@ public sealed class DotnetSettings
 		InsertSpaces = settings.GetBoolean("editor.insertSpaces") ?? InsertSpaces;
 		FormatOnType = settings.GetBoolean("editor.formatOnType") ?? false;
 		AllocationHints = settings.GetBoolean("dotnet.allocationHints.enabled") ?? true;
+		ShowOutdatedPackages = settings.GetBoolean("dotnet.packages.showOutdated") ?? true;
 		HotReload = settings.GetBoolean("dotnet.hotReload.enabled") ?? true;
 		LayoutEnabled = settings.GetBoolean("dotnet.layout.enabled") ?? true;
 		LayoutFieldOffsets = settings.GetBoolean("dotnet.layout.fieldOffsets") ?? true;

@@ -6,6 +6,7 @@ using Forge.Extensions.Dotnet.Asm;
 using Forge.Extensions.Dotnet.Build;
 using Forge.Extensions.Dotnet.Debugger;
 using Forge.Extensions.Dotnet.Language;
+using Forge.Extensions.Dotnet.NuGet;
 using Forge.Extensions.Dotnet.Server;
 using Forge.Extensions.Dotnet.Solution;
 using Forge.Extensions.Host;
@@ -25,6 +26,7 @@ public sealed class DotnetExtension : ForgeExtension
 	private readonly WorkspaceCommands _workspaceCommands;
 	private readonly BuildTasks _build;
 	private readonly SolutionGrouping _grouping;
+	private readonly PackageVersions _packages = new(Path.Combine(UserData.Directory, "nuget-versions.txt"));
 
 	public DotnetExtension() {
 		DiagnosticsCoordinator diagnostics = new(_server);
@@ -94,6 +96,9 @@ public sealed class DotnetExtension : ForgeExtension
 			host.ObserveDocuments((kind, path, _) => {
 				if (kind == DocumentEvent.Saved && SolutionGrouping.IsSolutionFile(path)) Reload(host);
 			});
+			PackageFeatures packages = new(host, _settings, _packages, PackageFeeds.UserConfig, query => RoslynFeatures.SymbolsAsync(_server, query));
+			packages.Observe();
+			host.ProvideLanguageFeatures(packages);
 			_asm.Observe(host);
 			if (context.GetDebug() is { } debug) _hotReload.Observe(host, debug);
 			_contexts.Update(host);
