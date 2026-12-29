@@ -597,7 +597,7 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 			int replaced = PreviewIndex;
 
 			if (replaced >= 0 && !_documents[replaced].IsDirty()) {
-				Close(replaced);
+				WithoutReveal(() => Close(replaced));
 				at = Math.Min(replaced, _documents.Count);
 			}
 
@@ -1228,7 +1228,7 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 		if (index >= 0 && index < _documents.Count) {
 			ActiveIndex = index;
 			ActiveView?.ClaimBuffer();
-			Sidebar.SelectedPath = _documents[index].Path;
+			SyncExplorer();
 			TouchHistory();
 			SyncBreadcrumbs();
 		}
@@ -1382,11 +1382,12 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 	}
 
 	private void CloseDocuments(EditorGroup group, List<Document> targets, Action? after) {
-		foreach (Document document in targets) {
-			Close(group, group.Documents.IndexOf(document));
-		}
+		WithoutReveal(() => {
+			foreach (Document document in targets) Close(group, group.Documents.IndexOf(document));
+		});
 
 		after?.Invoke();
+		SyncExplorer();
 	}
 
 	public void PathMoved(string from, string to) {
@@ -1482,7 +1483,11 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 	private readonly List<string> _recentlyClosed = [];
 
 	public void CloseAll() => ConfirmUnsaved([.. AllDocuments], () => {
-		foreach (EditorGroup group in Groups.ToArray()) CloseDocuments(group, [.. Enumerable.Reverse(group.Documents)], null);
+		WithoutReveal(() => {
+			foreach (EditorGroup group in Groups.ToArray()) CloseDocuments(group, [.. Enumerable.Reverse(group.Documents)], null);
+		});
+
+		SyncExplorer();
 	});
 
 	public void CloseGroup() {
@@ -1518,11 +1523,13 @@ public sealed partial class Workbench(float scale) : IEditorHost, IDisposable
 		int active = ActiveIndex;
 		Document? keep = active >= 0 ? _documents[active] : null;
 
-		for (int i = _documents.Count - 1; i >= 0; i--) {
-			if (_panes[i] is null && !_documents[i].IsDirty()) Close(i);
-		}
+		WithoutReveal(() => {
+			for (int i = _documents.Count - 1; i >= 0; i--)
+				if (_panes[i] is null && !_documents[i].IsDirty()) Close(i);
+		});
 
 		if (keep is not null && _documents.IndexOf(keep) is >= 0 and int found) Activate(found);
+		else SyncExplorer();
 	}
 
 	public void ReopenClosed() {

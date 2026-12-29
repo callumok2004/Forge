@@ -14,6 +14,7 @@ public sealed class ListPanel : Panel
 	private int _hover = -1;
 	private int _first;
 	private int _pressed = -1;
+	private int _pressRow = -1;
 	private int _wheel;
 
 	public float RowHeight { get; init; } = 22f;
@@ -107,6 +108,10 @@ public sealed class ListPanel : Panel
 	public bool IsPointerPress { get; private set; }
 
 	public float PressX => _pressX;
+
+	public int Pressed => _pressed;
+
+	public void MovePress(int row) => _pressed = row;
 
 	public void ClearPress() => IsPointerPress = false;
 
@@ -240,6 +245,7 @@ public sealed class ListPanel : Panel
 		}
 
 		_pressed = RowAt(y);
+		_pressRow = _pressed;
 		_pressX = x;
 		IsPointerPress = true;
 		_pressY = y;
@@ -291,10 +297,11 @@ public sealed class ListPanel : Panel
 		}
 
 		int row = RowAt(y);
-
-		if (row >= 0 && row == _pressed) Activated?.Invoke(row);
-
+		int pressed = _pressed;
 		_pressed = -1;
+
+		if (row >= 0 && row == _pressRow && pressed >= 0) Activated?.Invoke(pressed);
+
 		return true;
 	}
 

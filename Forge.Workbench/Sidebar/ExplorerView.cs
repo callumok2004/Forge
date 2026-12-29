@@ -176,9 +176,7 @@ public sealed partial class ExplorerView : Panel
 
 	public void Reveal(string path) {
 		_selectedNode = _tree?.Reveal(Path.GetFullPath(path));
-		_tree?.Flatten(_visible);
-		InsertPlaceholder();
-		_list.SetCount(_visible.Count);
+		Flatten();
 		SyncSelection();
 	}
 
@@ -229,10 +227,17 @@ public sealed partial class ExplorerView : Panel
 		_list.Repaint();
 	}
 
-	private void Rebuild() {
+	private void Flatten() {
+		FileNode? pressed = _list.Pressed >= 0 && _list.Pressed < _visible.Count ? _visible[_list.Pressed] : null;
 		_tree?.Flatten(_visible);
 		InsertPlaceholder();
 		_list.SetCount(_visible.Count);
+
+		if (pressed is not null) _list.MovePress(_visible.IndexOf(pressed));
+	}
+
+	private void Rebuild() {
+		Flatten();
 		SyncSelection(reveal: false);
 	}
 

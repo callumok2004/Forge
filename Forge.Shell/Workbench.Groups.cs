@@ -83,7 +83,7 @@ public sealed partial class Workbench
 			view.ResetBlink();
 		}
 
-		Sidebar.SelectedPath = group.ActiveFilePath;
+		SyncExplorer();
 		SyncBreadcrumbs();
 	}
 
@@ -150,6 +150,24 @@ public sealed partial class Workbench
 
 	private static void Reindex(EditorGroup group, int removed) => group.ActiveIndex = group.Documents.Count == 0 ? -1 : removed < group.ActiveIndex ? group.ActiveIndex - 1 : Math.Min(group.ActiveIndex, group.Documents.Count - 1);
 
+	private bool _holdReveal;
+
+	private void SyncExplorer() {
+		if (!_holdReveal) Sidebar.SelectedPath = ActiveDocument?.Path;
+	}
+
+	private void WithoutReveal(Action action) {
+		bool previous = _holdReveal;
+		_holdReveal = true;
+
+		try {
+			action();
+		}
+		finally {
+			_holdReveal = previous;
+		}
+	}
+
 	private void Settle(EditorGroup group, int removed) {
 		Reindex(group, removed);
 		Settle(group);
@@ -167,7 +185,7 @@ public sealed partial class Workbench
 		}
 
 		ActiveView?.ClaimBuffer();
-		Sidebar.SelectedPath = ActiveDocument?.Path;
+		SyncExplorer();
 		SyncBreadcrumbs();
 	}
 
